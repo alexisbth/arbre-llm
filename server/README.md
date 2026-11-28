@@ -30,7 +30,7 @@ This code is public on purpose: anyone can check what the server does with the t
 ## Add the connector to an assistant
 
 - **claude.ai** (also used by the Claude phone apps): Settings → Connectors → Add custom connector, then paste the connector address. Claude opens the Ramifai page: sign in, then allow.
-- **ChatGPT**: Settings → Apps → Advanced settings → Developer mode, then create an app with the connector address.
+- **ChatGPT**: Settings → Apps → Advanced settings → Developer mode, then create an app with the connector address. Choose **OAuth or no authentication** (mixed authentication): tool discovery is public, while each tree tool requires the user's OAuth sign-in. ChatGPT starts sign-in when a protected tool is called.
 - **Claude Code**: `claude mcp add --transport http ramifai https://rhxlsyymnenlvureuxdf.supabase.co/functions/v1/mcp`
 
 ## Set up a new Supabase project
