@@ -33,7 +33,8 @@ const EMOJI_LENGTH = 8;
 const VIEW_URI = 'ui://ramifai/tree-v3.html';                   // the tree drawn in the assistant (view.ts)
 const VIEW_MIME = 'text/html;profile=mcp-app';                  // MCP Apps page
 // tools whose result is shown with the drawn tree (both keys, as the official MCP Apps kit writes them)
-const view = { ui: { resourceUri: VIEW_URI }, 'ui/resourceUri': VIEW_URI };
+const oauth = { securitySchemes: [{ type: 'oauth2', scopes: [] }] };
+const view = { ...oauth, ui: { resourceUri: VIEW_URI }, 'ui/resourceUri': VIEW_URI };
 const NEW_TREE_NAME = 'New tree';
 const ROOT_TITLE = 'Start';                                    // label of the first box: the tree's name is not written there
 
@@ -73,12 +74,19 @@ const unauthorized = (why: string) => json({ error: 'invalid_token', error_descr
 });
 
 // The tools, bound to the database client of the signed-in user
-function buildServer(db: SupabaseClient): McpServer {
+const AUTH_CHALLENGE = `Bearer resource_metadata="${RESOURCE}${METADATA_PATH}", error="invalid_token", error_description="Sign in to Ramifai to continue"`;
+
+function buildServer(db: SupabaseClient, authenticated: boolean): McpServer {
   const server = new McpServer({ name: 'ramifai', version: VERSION }, { instructions: INSTRUCTIONS });
   // A tool's answer is plain text, plus data for the drawn tree when there is one; an error is returned as text
   // too, so the assistant can correct its call
   type Answer = string | { text: string; data: Record<string, unknown> };
   const reply = <A>(task: (args: A) => Promise<Answer>) => async (args: A) => {
+    if (!authenticated) return {
+      content: [{ type: 'text' as const, text: 'Authentication required. Sign in to Ramifai to continue.' }],
+      isError: true,
+      _meta: { 'mcp/www_authenticate': [AUTH_CHALLENGE] },
+    };
     try {
       const r = await task(args);
       return typeof r === 'string' ? { content: [{ type: 'text' as const, text: r }] }
@@ -110,7 +118,7 @@ function buildServer(db: SupabaseClient): McpServer {
   const boxId = z.string().max(tree.NAME_LENGTH);
   const readOnly = { readOnlyHint: true, openWorldHint: false };
   const adds = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
-  const appOnly = { ui: { resourceUri: VIEW_URI, visibility: ['app'] } };   // tools only the drawing can call
+  const appOnly = { ...oauth, ui: { resourceUri: VIEW_URI, visibility: ['app'] } };   // tools only the drawing can call
 
   server.registerTool('start_ramifai', {
     title: 'Start Ramifai',
@@ -139,6 +147,7 @@ function buildServer(db: SupabaseClient): McpServer {
     title: 'List the trees',
     description: 'List your Ramifai trees: name, title, number of boxes, last change.',
     annotations: readOnly,
+    _meta: oauth,
   }, reply(async () => {
     const { data, error } = await db.from('trees').select('name, data, updated_at').order('name');
     if (error) throw new Error(error.message);
@@ -151,6 +160,7 @@ function buildServer(db: SupabaseClient): McpServer {
     description: 'Create an empty Ramifai tree, without starting Ramifai. Returns its name, to use with the other tools.',
     inputSchema: z.object({ name: z.string().min(1).max(tree.TITLE_LENGTH).describe('Name of the tree') }),
     annotations: adds,
+    _meta: oauth,
   }, reply(async ({ name: wanted }: { name: string }) => {
     const name = await create(wanted);
     return `Tree "${name}" created. Its first box has the id "${tree.ROOT}": add the first exchange under it.`;
@@ -201,6 +211,7 @@ function buildServer(db: SupabaseClient): McpServer {
       'exchanges in full. Read it before answering a question that follows from this box.',
     inputSchema: z.object({ tree: treeName, box: boxId.describe('Id of the box, as given by show_tree') }),
     annotations: readOnly,
+    _meta: oauth,
   }, reply(async ({ tree: name, box }: { tree: string; box: string }) => tree.branch(await load(name), box)));
 
   server.registerTool('add_exchange', {
@@ -218,6 +229,7 @@ function buildServer(db: SupabaseClient): McpServer {
       emoji: z.string().max(EMOJI_LENGTH).optional().describe('One emoji for the box'),
     }),
     annotations: adds,
+    _meta: oauth,
   }, reply(async (a: { tree: string; parent?: string; question: string; answer: string; keyword: string; summary: string; emoji?: string }) => {
     const data = await load(a.tree);
     const given = a.parent ?? data.nodes[data.nodes.length - 1].id;
@@ -243,8 +255,8 @@ function buildServer(db: SupabaseClient): McpServer {
 // database client of the user who sent it (passed in authInfo by Deno.serve below, once the token is checked).
 const mcp = createMcpHandler(({ authInfo }) => {
   const db = authInfo?.extra?.db as SupabaseClient | undefined;
-  if (!db) throw new Error('No signed-in user for this request.');
-  return buildServer(db);
+  if (!db) throw new Error('No database client for this request.');
+  return buildServer(db, authInfo?.extra?.authenticated === true);
 });
 
 Deno.serve(async req => {
@@ -252,16 +264,22 @@ Deno.serve(async req => {
   if (new URL(req.url).pathname.endsWith(METADATA_PATH)) return metadata();
 
   const token = req.headers.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1];
-  if (!token) return unauthorized('Sign in to Ramifai first.');
-  const db = createClient(SUPABASE_URL, PUBLIC_KEY, {
+  const authClient = token ? createClient(SUPABASE_URL, PUBLIC_KEY, {
     global: { headers: { Authorization: `Bearer ${token}` } },
     auth: { persistSession: false, autoRefreshToken: false },
+  }) : null;
+  const { data: user, error } = authClient
+    ? await authClient.auth.getUser(token)
+    : { data: { user: null }, error: null };
+  const authenticated = Boolean(token && !error && user?.user);
+  // Unauthenticated requests can discover tools. Calls reach reply(), which returns the
+  // MCP OAuth challenge rather than a bare HTTP 401 so ChatGPT can open account linking.
+  const db = authenticated ? authClient! : createClient(SUPABASE_URL, PUBLIC_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false },
   });
-  const { data: user, error } = await db.auth.getUser(token);   // asks Supabase Auth whether the token is valid
-  if (error || !user?.user) return unauthorized('The token is not valid or has expired.');
 
   const body = await req.clone().text();
-  const answer = await mcp.fetch(req, { authInfo: { token, clientId: '', scopes: [], extra: { db } } });
+  const answer = await mcp.fetch(req, { authInfo: { token: authenticated ? token! : '', clientId: '', scopes: [], extra: { db, authenticated } } });
   const response = new Response(answer.body, answer);           // a copy whose headers can be changed
   for (const [k, v] of Object.entries(CORS)) response.headers.set(k, v);
   console.log(JSON.stringify({ rpc: describe(body), version: req.headers.get('mcp-protocol-version'), status: response.status,
