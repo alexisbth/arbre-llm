@@ -151,21 +151,21 @@ var FLOWS = {
   },
   tuto: {
     fr: [
-      { t: 'Mode automatique', v: 'auto.mp4', x: 'Écris tes questions comme d\'habitude. Chaque échange devient une <b>case</b> de l\'arbre, et Claude la range tout seul au bon endroit.', h: 'En haut de l\'arbre, « Auto » indique que Claude choisit où va chaque question.' },
-      { t: 'Mode manuel', v: 'manuel.mp4', x: 'Pour repartir d\'un endroit précis, <b>touche une case</b> : elle devient jaune. Ta prochaine question s\'accroche juste en dessous et crée une <b>branche</b>.' },
-      { t: 'Rouvrir un arbre', v: 'rouvrir.mp4', x: 'Plus tard, écris <code>démarrer Ramifai, arbre demo</code> avec le <b>nom exact</b> de ton arbre : tu retrouves toutes tes cases. Si le nom diffère (un accent suffit), Ramifai crée un nouvel arbre vide.' },
-      { t: 'Plusieurs réponses, une synthèse', b: 'app', app: true, v: 'versions.mp4', x: 'Touche <b>↻ Régénérer</b> pour une autre réponse à la même question : toutes les versions sont gardées (‹ ›). <b>⇄ Fusionner les versions</b> demande à l\'IA une seule réponse qui les synthétise.' },
-      { t: 'Regrouper des cases', b: 'app', app: true, v: 'merge.mp4', x: 'Touche <b>Select</b>, choisis les cases, puis <b>Merge</b> : elles deviennent une seule case avec un badge « +N ». Touche-la pour la rouvrir.' },
-      { t: 'Résumer tout l\'arbre', b: 'app', app: true, v: 'synthesis.mp4', x: 'Menu <b>⋯</b> → <b>Synthesis</b> : un résumé de là où tu en es, à copier pour reprendre dans une autre conversation, par exemple quand tu atteins la limite.' },
+      { t: 'Mode automatique', v: 'auto', x: 'Écris tes questions comme d\'habitude. Chaque échange devient une <b>case</b> de l\'arbre, et Claude la range tout seul au bon endroit.', h: 'En haut de l\'arbre, « Auto » indique que Claude choisit où va chaque question.' },
+      { t: 'Mode manuel', v: 'manuel', x: 'Pour repartir d\'un endroit précis, <b>touche une case</b> : elle devient jaune. Ta prochaine question s\'accroche juste en dessous et crée une <b>branche</b>.' },
+      { t: 'Rouvrir un arbre', v: 'rouvrir', x: 'Plus tard, écris <code>démarrer Ramifai, arbre demo</code> avec le <b>nom exact</b> de ton arbre : tu retrouves toutes tes cases. Si le nom diffère (un accent suffit), Ramifai crée un nouvel arbre vide.' },
+      { t: 'Plusieurs réponses, une synthèse', b: 'app', app: true, v: 'versions', x: 'Touche <b>↻ Régénérer</b> pour une autre réponse à la même question : toutes les versions sont gardées (‹ ›). <b>⇄ Fusionner les versions</b> demande à l\'IA une seule réponse qui les synthétise.' },
+      { t: 'Regrouper des cases', b: 'app', app: true, v: 'merge', x: 'Touche <b>Select</b>, choisis les cases, puis <b>Merge</b> : elles deviennent une seule case avec un badge « +N ». Touche-la pour la rouvrir.' },
+      { t: 'Résumer tout l\'arbre', b: 'app', app: true, v: 'synthesis', x: 'Menu <b>⋯</b> → <b>Synthesis</b> : un résumé de là où tu en es, à copier pour reprendre dans une autre conversation, par exemple quand tu atteins la limite.' },
       { t: 'Partager un arbre', b: 'soon', x: 'Partager un arbre avec d\'autres personnes n\'est pas encore disponible. C\'est prévu.' }
     ],
     en: [
-      { t: 'Automatic mode', v: 'auto.mp4', x: 'Ask your questions as usual. Each exchange becomes a <b>box</b> in the tree, and Claude files it in the right place by itself.', h: 'At the top of the tree, "Auto" means Claude chooses where each question goes.' },
-      { t: 'Manual mode', v: 'manuel.mp4', x: 'To continue from a specific place, <b>tap a box</b>: it turns yellow. Your next question hangs right under it and starts a <b>branch</b>.' },
-      { t: 'Reopen a tree', v: 'rouvrir.mp4', x: 'Later, write <code>start Ramifai, tree demo</code> with your tree\'s <b>exact name</b>: all your boxes come back. If the name differs (an accent is enough), Ramifai creates a new empty tree.' },
-      { t: 'Several answers, one synthesis', b: 'app', app: true, v: 'versions.mp4', x: 'Tap <b>↻ Regenerate</b> for another answer to the same question: every version is kept (‹ ›). <b>⇄ Merge versions</b> asks the AI for a single answer that sums them up.' },
-      { t: 'Group boxes', b: 'app', app: true, v: 'merge.mp4', x: 'Tap <b>Select</b>, choose the boxes, then <b>Merge</b>: they become one box with a "+N" badge. Tap it to expand it again.' },
-      { t: 'Summarize the whole tree', b: 'app', app: true, v: 'synthesis.mp4', x: 'Menu <b>⋯</b> → <b>Synthesis</b>: a summary of where you are, to copy and continue in another conversation, for example when you reach the limit.' },
+      { t: 'Automatic mode', v: 'auto', x: 'Ask your questions as usual. Each exchange becomes a <b>box</b> in the tree, and Claude files it in the right place by itself.', h: 'At the top of the tree, "Auto" means Claude chooses where each question goes.' },
+      { t: 'Manual mode', v: 'manuel', x: 'To continue from a specific place, <b>tap a box</b>: it turns yellow. Your next question hangs right under it and starts a <b>branch</b>.' },
+      { t: 'Reopen a tree', v: 'rouvrir', x: 'Later, write <code>start Ramifai, tree demo</code> with your tree\'s <b>exact name</b>: all your boxes come back. If the name differs (an accent is enough), Ramifai creates a new empty tree.' },
+      { t: 'Several answers, one synthesis', b: 'app', app: true, v: 'versions', x: 'Tap <b>↻ Regenerate</b> for another answer to the same question: every version is kept (‹ ›). <b>⇄ Merge versions</b> asks the AI for a single answer that sums them up.' },
+      { t: 'Group boxes', b: 'app', app: true, v: 'merge', x: 'Tap <b>Select</b>, choose the boxes, then <b>Merge</b>: they become one box with a "+N" badge. Tap it to expand it again.' },
+      { t: 'Summarize the whole tree', b: 'app', app: true, v: 'synthesis', x: 'Menu <b>⋯</b> → <b>Synthesis</b>: a summary of where you are, to copy and continue in another conversation, for example when you reach the limit.' },
       { t: 'Share a tree', b: 'soon', x: 'Sharing a tree with other people is not available yet. It is planned.' }
     ]
   }
@@ -209,7 +209,7 @@ function render() {
           (s.b ? '<span class="badge' + (s.b === 'soon' ? ' soon' : '') + '">' + (s.b === 'soon' ? t.badgeSoon : t.badgeApp) + '</span>' : '') +
           '<h1>' + s.t + '</h1>' +
           (flow.warn && state.i === 0 ? '<div class="warn">' + t.untested + '</div>' : '') +
-          (s.v ? '<video src="' + s.v + '" autoplay muted loop playsinline preload="metadata" aria-label="' + esc(s.t) + '"></video>' : '') +
+          (s.v ? '<video src="' + s.v + '_' + lang + '.mp4" autoplay muted loop playsinline preload="metadata" aria-label="' + esc(s.t) + '"></video>' : '') +
           '<p class="text">' + s.x + '</p>' +
           (s.app ? '<p class="text"><a href="' + APP + '" target="_blank" rel="noopener">' + t.openApp + '</a></p>' : '');
   if (s.copy) h += '<div class="addr"><code>' + esc(s.copy) + '</code><button id="copy">' + t.copy + '</button></div>';
