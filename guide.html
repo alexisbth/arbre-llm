@@ -36,6 +36,9 @@
   .help { display:none; }
   .help.open { display:block; }
   a { color: var(--accent); }
+  video { display:block; width:100%; max-height:55vh; object-fit:contain; border-radius:14px; border:1px solid var(--line); background:#101418; margin:0 0 1rem; }
+  .badge { display:inline-block; font-size:.8rem; font-weight:700; padding:.15rem .6rem; border-radius:999px; background:var(--card); border:1px solid var(--line); color:var(--muted); margin:0 0 .5rem; }
+  .badge.soon { color:var(--warnfg); background:var(--warn); border-color:transparent; }
 </style>
 </head>
 <body>
@@ -65,7 +68,11 @@ var T = {
     finishText: 'Discute comme d\'habitude : chaque échange est ajouté à l\'arbre. <b>Touche une case</b> pour poser ta prochaine question juste en dessous.',
     finishBtn: 'Recommencer',
     untested: '⚠️ Étapes écrites d\'après la documentation, non testées : le menu de ChatGPT change souvent et dépend de ton abonnement. Si tu ne trouves pas, consulte <a href="https://help.openai.com" target="_blank" rel="noopener">help.openai.com</a>.',
-    copyHint: 'Touche « Copier », puis colle.'
+    copyHint: 'Touche « Copier », puis colle.',
+    tutoLink: 'Voir le tutoriel en images', next: 'Suivant', openApp: 'Ouvrir l\'appli web',
+    badgeApp: 'Dans l\'appli web', badgeSoon: 'Bientôt',
+    tutoFinishTitle: 'Tu as fait le tour 🌳',
+    tutoFinishText: 'Bonne exploration ! Tu peux relire une page quand tu veux avec « Retour ».'
   },
   en: {
     pickTitle: 'Which AI assistant do you use?',
@@ -79,7 +86,11 @@ var T = {
     finishText: 'Chat as usual: every exchange is added to the tree. <b>Tap a box</b> to ask your next question right under it.',
     finishBtn: 'Start over',
     untested: '⚠️ Steps written from the documentation, not tested: ChatGPT\'s menu changes often and depends on your plan. If you can\'t find it, see <a href="https://help.openai.com" target="_blank" rel="noopener">help.openai.com</a>.',
-    copyHint: 'Tap "Copy", then paste.'
+    copyHint: 'Tap "Copy", then paste.',
+    tutoLink: 'See the picture tutorial', next: 'Next', openApp: 'Open the web app',
+    badgeApp: 'In the web app', badgeSoon: 'Coming soon',
+    tutoFinishTitle: 'You\'ve seen it all 🌳',
+    tutoFinishText: 'Enjoy exploring! You can reread any page with "Back".'
   }
 };
 
@@ -137,6 +148,26 @@ var FLOWS = {
       { t: 'Get a free key', x: 'A key is a password that lets Ramifai talk to an AI. Create a free one at <a href="https://aistudio.google.com" target="_blank" rel="noopener">aistudio.google.com</a> (Gemini) or <a href="https://console.groq.com" target="_blank" rel="noopener">console.groq.com</a> (Groq), then copy it.', h: 'Keep the key to yourself. It stays on your device and is only sent to the AI you chose.' },
       { t: 'Paste it in Ramifai', x: 'In the app: menu <b>⋯</b> → <b>Settings</b> → choose <b>Gemini</b> or <b>Groq</b> → paste the key. Then ask your first question.', h: 'Without a key, the app runs in demo mode with simulated answers.' }
     ]
+  },
+  tuto: {
+    fr: [
+      { t: 'Mode automatique', v: 'auto.mp4', x: 'Écris tes questions comme d\'habitude. Chaque échange devient une <b>case</b> de l\'arbre, et Claude la range tout seul au bon endroit.', h: 'En haut de l\'arbre, « Auto » indique que Claude choisit où va chaque question.' },
+      { t: 'Mode manuel', v: 'manuel.mp4', x: 'Pour repartir d\'un endroit précis, <b>touche une case</b> : elle devient jaune. Ta prochaine question s\'accroche juste en dessous et crée une <b>branche</b>.' },
+      { t: 'Rouvrir un arbre', v: 'rouvrir.mp4', x: 'Plus tard, écris <code>démarrer Ramifai, arbre demo</code> avec le <b>nom exact</b> de ton arbre : tu retrouves toutes tes cases. Si le nom diffère (un accent suffit), Ramifai crée un nouvel arbre vide.' },
+      { t: 'Plusieurs réponses, une synthèse', b: 'app', app: true, v: 'versions.mp4', x: 'Touche <b>↻ Régénérer</b> pour une autre réponse à la même question : toutes les versions sont gardées (‹ ›). <b>⇄ Fusionner les versions</b> demande à l\'IA une seule réponse qui les synthétise.' },
+      { t: 'Regrouper des cases', b: 'app', app: true, v: 'merge.mp4', x: 'Touche <b>Select</b>, choisis les cases, puis <b>Merge</b> : elles deviennent une seule case avec un badge « +N ». Touche-la pour la rouvrir.' },
+      { t: 'Résumer tout l\'arbre', b: 'app', app: true, v: 'synthesis.mp4', x: 'Menu <b>⋯</b> → <b>Synthesis</b> : un résumé de là où tu en es, à copier pour reprendre dans une autre conversation, par exemple quand tu atteins la limite.' },
+      { t: 'Partager un arbre', b: 'soon', x: 'Partager un arbre avec d\'autres personnes n\'est pas encore disponible. C\'est prévu.' }
+    ],
+    en: [
+      { t: 'Automatic mode', v: 'auto.mp4', x: 'Ask your questions as usual. Each exchange becomes a <b>box</b> in the tree, and Claude files it in the right place by itself.', h: 'At the top of the tree, "Auto" means Claude chooses where each question goes.' },
+      { t: 'Manual mode', v: 'manuel.mp4', x: 'To continue from a specific place, <b>tap a box</b>: it turns yellow. Your next question hangs right under it and starts a <b>branch</b>.' },
+      { t: 'Reopen a tree', v: 'rouvrir.mp4', x: 'Later, write <code>start Ramifai, tree demo</code> with your tree\'s <b>exact name</b>: all your boxes come back. If the name differs (an accent is enough), Ramifai creates a new empty tree.' },
+      { t: 'Several answers, one synthesis', b: 'app', app: true, v: 'versions.mp4', x: 'Tap <b>↻ Regenerate</b> for another answer to the same question: every version is kept (‹ ›). <b>⇄ Merge versions</b> asks the AI for a single answer that sums them up.' },
+      { t: 'Group boxes', b: 'app', app: true, v: 'merge.mp4', x: 'Tap <b>Select</b>, choose the boxes, then <b>Merge</b>: they become one box with a "+N" badge. Tap it to expand it again.' },
+      { t: 'Summarize the whole tree', b: 'app', app: true, v: 'synthesis.mp4', x: 'Menu <b>⋯</b> → <b>Synthesis</b>: a summary of where you are, to copy and continue in another conversation, for example when you reach the limit.' },
+      { t: 'Share a tree', b: 'soon', x: 'Sharing a tree with other people is not available yet. It is planned.' }
+    ]
   }
 };
 
@@ -150,7 +181,7 @@ function el(html) { var d = document.createElement('div'); d.innerHTML = html; r
 function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
 
 function parseHash() {
-  var m = /^#(claude|chatgpt|none)-(\d+)$/.exec(location.hash);
+  var m = /^#(claude|chatgpt|none|tuto)-(\d+)$/.exec(location.hash);
   if (m) { state.flow = m[1]; state.i = parseInt(m[2], 10); } else { state.flow = null; state.i = 0; }
 }
 var rendered = null;
@@ -169,23 +200,32 @@ function render() {
   var flow = state.flow && FLOWS[state.flow];
   if (!flow) { bar.hidden = true; return renderPick(t); }
   var steps = flow[lang], n = steps.length;
-  if (state.i >= n) { bar.hidden = false; fill.style.width = '100%'; return renderFinish(t); }
+  if (state.i >= n) { bar.hidden = false; fill.style.width = '100%'; return state.flow === 'tuto' ? renderTutoFinish(t) : renderFinish(t); }
   if (state.i < 0) state.i = 0;
   bar.hidden = false;
   fill.style.width = (state.i / n * 100) + '%';
   var s = steps[state.i];
   var h = '<p class="count">' + t.step + ' ' + (state.i + 1) + ' / ' + n + '</p>' +
+          (s.b ? '<span class="badge' + (s.b === 'soon' ? ' soon' : '') + '">' + (s.b === 'soon' ? t.badgeSoon : t.badgeApp) + '</span>' : '') +
           '<h1>' + s.t + '</h1>' +
           (flow.warn && state.i === 0 ? '<div class="warn">' + t.untested + '</div>' : '') +
-          '<p class="text">' + s.x + '</p>';
+          (s.v ? '<video src="' + s.v + '" autoplay muted loop playsinline preload="metadata" aria-label="' + esc(s.t) + '"></video>' : '') +
+          '<p class="text">' + s.x + '</p>' +
+          (s.app ? '<p class="text"><a href="' + APP + '" target="_blank" rel="noopener">' + t.openApp + '</a></p>' : '');
   if (s.copy) h += '<div class="addr"><code>' + esc(s.copy) + '</code><button id="copy">' + t.copy + '</button></div>';
-  h += '<div class="card help" id="help">' + s.h + '</div>' +
-       '<div class="actions"><button class="primary" id="next">' + t.done + '</button>' +
-       '<div class="row"><button class="link" id="prev">← ' + t.back + '</button><button class="link" id="stuck">' + t.stuck + '</button></div></div>';
+  h += (s.h ? '<div class="card help" id="help">' + s.h + '</div>' : '') +
+       '<div class="actions"><button class="primary" id="next">' + (state.flow === 'tuto' ? t.next : t.done) + '</button>' +
+       '<div class="row"><button class="link" id="prev">← ' + t.back + '</button>' + (s.h ? '<button class="link" id="stuck">' + t.stuck + '</button>' : '') + '</div></div>';
   view.appendChild(el(h));
+  Array.prototype.forEach.call(view.querySelectorAll('video'), function (v) {
+    v.muted = true;
+    if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) { v.removeAttribute('autoplay'); v.controls = true; v.pause(); return; }
+    var pr = v.play(); if (pr && pr.catch) pr.catch(function () { v.controls = true; });
+  });
   document.getElementById('next').onclick = function () { go(state.flow, state.i + 1); };
   document.getElementById('prev').onclick = function () { state.i === 0 ? go(null) : go(state.flow, state.i - 1); };
-  document.getElementById('stuck').onclick = function () { document.getElementById('help').classList.toggle('open'); };
+  var sb = document.getElementById('stuck');
+  if (sb) sb.onclick = function () { document.getElementById('help').classList.toggle('open'); };
   var cb = document.getElementById('copy');
   if (cb) cb.onclick = function () { copyText(s.copy, cb, t); };
   window.scrollTo(0, 0);
@@ -195,18 +235,29 @@ function renderPick(t) {
   var h = '<h1>' + t.pickTitle + '</h1><p class="text">' + t.pickText + '</p>' +
     '<button class="big" data-f="claude">' + t.claude + '<small>' + t.claudeSub + '</small></button>' +
     '<button class="big" data-f="chatgpt">' + t.chatgpt + '<small>' + t.chatgptSub + '</small></button>' +
-    '<button class="big" data-f="none">' + t.none + '<small>' + t.noneSub + '</small></button>';
+    '<button class="big" data-f="none">' + t.none + '<small>' + t.noneSub + '</small></button>' +
+    '<button class="link" data-f="tuto">' + t.tutoLink + ' →</button>';
   view.appendChild(el(h));
-  Array.prototype.forEach.call(view.querySelectorAll('.big'), function (b) { b.onclick = function () { go(b.getAttribute('data-f'), 0); }; });
+  Array.prototype.forEach.call(view.querySelectorAll('[data-f]'), function (b) { b.onclick = function () { go(b.getAttribute('data-f'), 0); }; });
 }
 
 function renderFinish(t) {
   var h = '<h1>' + t.finishTitle + '</h1><p class="text">' + t.finishText + '</p>' +
-    '<div class="actions"><button class="primary" id="again">' + t.restart + '</button>' +
+    '<div class="actions"><button class="primary" id="tuto">' + t.tutoLink + '</button>' +
+    '<div class="row"><button class="link" id="prev">← ' + t.back + '</button><button class="link" id="again">' + t.restart + '</button></div></div>';
+  view.appendChild(el(h));
+  document.getElementById('tuto').onclick = function () { go('tuto', 0); };
+  document.getElementById('again').onclick = function () { go(null); };
+  document.getElementById('prev').onclick = function () { go(state.flow, FLOWS[state.flow][lang].length - 1); };
+}
+
+function renderTutoFinish(t) {
+  var h = '<h1>' + t.tutoFinishTitle + '</h1><p class="text">' + t.tutoFinishText + '</p>' +
+    '<div class="actions"><button class="primary" id="again">' + t.finishBtn + '</button>' +
     '<div class="row"><button class="link" id="prev">← ' + t.back + '</button></div></div>';
   view.appendChild(el(h));
   document.getElementById('again').onclick = function () { go(null); };
-  document.getElementById('prev').onclick = function () { go(state.flow, FLOWS[state.flow][lang].length - 1); };
+  document.getElementById('prev').onclick = function () { go('tuto', FLOWS.tuto[lang].length - 1); };
 }
 
 function copyText(s, btn, t) {
