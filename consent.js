@@ -6,6 +6,9 @@
  * 2. shows which assistant asks and where the user will go back, then sends the answer (allow or deny);
  * 3. follows the address Supabase Auth returns: back to the assistant, with access granted or refused.
  * The session (access and refresh tokens) is kept in this browser, only to sign in to Ramifai.
+ * The storage key "ramifai-account" is shared by every Ramifai sign-in page of this site (production, test): the
+ * session carries the Supabase project it belongs to, and a session of another project (or an older one with no
+ * tag) is ignored, never used and never erased.
  * Security: all text is inserted with textContent, no third-party script.
  */
 {
@@ -14,6 +17,8 @@
   const SESSION_KEY = 'ramifai-account';
   const EMAIL_KEY = 'ramifai-account-email';   // sessionStorage: email waiting for its code
   const EXPIRY_MARGIN = 60;                     // s: a token this close to its end is refreshed first
+  const PROJECT = SUPABASE_URL;                 // tag of the stored session: the project it was opened on
+  const RESEND_DELAY = 60;                      // s: wait before a new code can be asked (Supabase limits the emails it sends)
   const AUTH = `${SUPABASE_URL}/auth/v1`;
   const $ = id => document.getElementById(id);
   const authorizationId = new URLSearchParams(location.search).get('authorization_id');
@@ -26,7 +31,34 @@
     $('status').textContent = text;
     $('status').classList.toggle('error', error);
   }
-  function busy(on) { document.querySelectorAll('button').forEach(b => { b.disabled = on; }); }
+  function busy(on) {
+    working = on;
+    document.querySelectorAll('button').forEach(b => { b.disabled = on; });
+    if (!on) updateResend();                    // "Send a new code" stays off while its delay runs
+  }
+
+  // ---------- Texts of the "new code" button (English and French; the rest of the page is in English) ----------
+  const TEXT = {
+    en: { resend: 'Send a new code', resent: 'A new code has been sent. Use the newest email.',
+      tooMany: 'Too many requests: only a few emails can be sent per hour. Wait a few minutes, then try again.' },
+    fr: { resend: 'Renvoyer un nouveau code', resent: 'Un nouveau code vient d’être envoyé. Utilise le dernier e-mail reçu.',
+      tooMany: 'Trop de demandes : seuls quelques e-mails peuvent être envoyés par heure. Attends quelques minutes, puis réessaie.' },
+  }[/^fr/i.test(navigator.language || '') ? 'fr' : 'en'];
+  let working = false;                          // a request is under way
+  let resendAt = 0;                             // ms: when a new code may be asked
+  let ticker = null;                            // timer that refreshes the countdown
+  function updateResend() {
+    const left = Math.ceil((resendAt - Date.now()) / 1000);
+    $('resend').disabled = working || left > 0;
+    $('resend').textContent = left > 0 ? `${TEXT.resend} (${left} s)` : TEXT.resend;
+    if (left <= 0 && ticker) { clearInterval(ticker); ticker = null; }
+  }
+  function startResendDelay() {
+    resendAt = Date.now() + RESEND_DELAY * 1000;
+    if (!ticker) ticker = setInterval(updateResend, 1000);
+    updateResend();
+  }
+  const sendError = err => (err.status === 429 ? TEXT.tooMany : err.message);   // 429: Supabase refuses to send more emails
 
   // ---------- Calls to Supabase Auth ----------
   async function call(method, path, { body, token } = {}) {
@@ -40,16 +72,24 @@
 
   // ---------- Session ----------
   const nowSeconds = () => Math.floor(Date.now() / 1000);
-  function readSession() {
+  function stored() {                           // whatever is in the shared slot, from any Ramifai page
     try { return JSON.parse(localStorage.getItem(SESSION_KEY)); } catch { return null; }
+  }
+  function readSession() {                      // only a session of this project counts
+    const s = stored();
+    return s?.project === PROJECT ? s : null;
   }
   function keepSession(s) {
     const session = { access_token: s.access_token, refresh_token: s.refresh_token,
-      expires_at: s.expires_at || nowSeconds() + Number(s.expires_in || 0), email: s.user?.email || s.email || '' };
+      expires_at: s.expires_at || nowSeconds() + Number(s.expires_in || 0), email: s.user?.email || s.email || '', project: PROJECT };
     try { localStorage.setItem(SESSION_KEY, JSON.stringify(session)); } catch { /* storage refused: this visit only */ }
     return session;
   }
-  function forget() { try { localStorage.removeItem(SESSION_KEY); } catch { /* ignored */ } }
+  function forget() {                           // erases our session only, never the one of another project
+    const s = stored();
+    if (s && s.project !== PROJECT) return;
+    try { localStorage.removeItem(SESSION_KEY); } catch { /* ignored */ }
+  }
   // A valid session, refreshed if it is about to end; null if the user must sign in again
   async function session() {
     const s = readSession();
@@ -69,19 +109,36 @@
   }
 
   // ---------- Sign-in with a code sent by email ----------
+  async function sendCode(email) {              // asks Supabase to email a code, then starts the wait before the next one
+    const back = encodeURIComponent(location.origin + location.pathname + location.search);
+    await call('POST', `/otp?redirect_to=${back}`, { body: { email, create_user: true } });
+    try { sessionStorage.setItem(EMAIL_KEY, email); } catch { /* ignored */ }
+    startResendDelay();
+  }
   $('email-form').addEventListener('submit', async e => {
     e.preventDefault();
     const email = $('email').value.trim();
     busy(true);
     try {
-      const back = encodeURIComponent(location.origin + location.pathname + location.search);
-      await call('POST', `/otp?redirect_to=${back}`, { body: { email, create_user: true } });
-      try { sessionStorage.setItem(EMAIL_KEY, email); } catch { /* ignored */ }
+      await sendCode(email);
       $('code-email').textContent = email;
       status('');
       show('code-form');
       $('code').focus();
-    } catch (err) { status(err.message, true); }
+    } catch (err) { status(sendError(err), true); }
+    busy(false);
+  });
+  $('resend').addEventListener('click', async () => {
+    busy(true);
+    try {
+      await sendCode($('code-email').textContent);
+      $('code').value = '';
+      status(TEXT.resent);
+      $('code').focus();
+    } catch (err) {
+      if (err.status === 429) startResendDelay();   // refused: do not insist right away
+      status(sendError(err), true);
+    }
     busy(false);
   });
   $('code-form').addEventListener('submit', async e => {
@@ -135,6 +192,7 @@
   $('deny').addEventListener('click', () => decide('deny'));
 
   // ---------- Startup ----------
+  updateResend();
   sessionFromLink();
   if (!authorizationId) status('This page opens from your assistant, when you connect Ramifai to it.', true);
   else askConsent();
