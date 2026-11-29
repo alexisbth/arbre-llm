@@ -16,6 +16,10 @@
 // the first time (a box to tick hides it for good). "Trash" lists what can be restored or erased for good (boxes of this tree,
 // deleted trees). "Delete this tree" (below the map) puts the whole tree in the trash. Every deletion shows an "Undo".
 // Things stay 30 days in the trash. Only the user can do this: the assistant has no such tool.
+// Editing (side panel or full screen only): with one box tapped, "Edit" (next to "Delete") opens a window with the keyword, the
+// question and the answer. "Save" sends them with the box's revision number (rev): the server refuses an edit made on an
+// out-of-date copy, and keeps the previous version in the box (one version). "Undo" puts it back for a few seconds. The summary
+// and the emoji are not touched, and the first box cannot be edited. Only the user can do this: the assistant has no such tool.
 // Colours, font and radii come from the assistant's style variables, so the page looks like the chat around it.
 // Language: 13 languages (see STR), chosen with the selector in the header, else the language the assistant reports, else the
 // browser's, else English; Arabic and Urdu are written right to left (the tree itself stays left to right).
@@ -120,6 +124,16 @@ button.danger { color: var(--danger) }
 #help input { width: 20px; height: 20px }
 #delTreeBtn { margin-inline-end: auto }
 .gone { margin: 0; padding: 24px 14px; text-align: center; color: var(--ink3) }
+/* Edit window (see "Edit a box" in the script) */
+#editor { margin: 6px 0 2px; padding: 10px 12px; border-radius: var(--radius); background: var(--bg2) }
+.full #editor { flex: 0 1 auto; max-height: 70%; overflow-y: auto }
+#editor h2 { margin: 0 0 6px; font-size: var(--font-heading-md-size, 16px) }
+#editor .field { display: block; margin: 8px 0 }
+#editor .field span { display: block; margin-bottom: 2px; font-size: var(--font-text-sm-size, 14px); color: var(--ink3) }
+#editor input, #editor textarea { display: block; width: 100%; padding: 8px 10px; border: var(--border-width-regular, 1px) solid var(--line);
+  border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit }
+#editor textarea { resize: vertical; min-height: 4.5em }
+#editor .foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px }
 [hidden] { display: none !important }
 </style>
 </head>
@@ -137,6 +151,7 @@ button.danger { color: var(--danger) }
   <p id="error" hidden></p>
   <div id="toast" role="status" aria-live="polite" hidden><span class="text"></span><button id="undo" type="button">Undo</button></div>
   <section id="trash" hidden></section>
+  <section id="editor" hidden></section>
   <div id="map"><div class="skeleton" id="skeleton"></div></div>
   <section id="thread"></section>
   <div class="actions"><button id="delTreeBtn" class="danger" type="button" hidden>Delete this tree</button><button id="expand" class="primary" type="button" hidden>Open the tree</button></div>
@@ -162,6 +177,7 @@ button.danger { color: var(--danger) }
   var name = null, tree = null, picked = null, pos = {}, view = { x: 0, y: 0, k: 1 }, mapSize = null;
   var timer = null, lastChange = 0, polling = false, picking = 0;   // picking: taps not saved yet
   var undoAction = null, toastTimer = null, armed = null, armTimer = null, trashOpen = false, armedTree = false, armTreeTimer = null;
+  var undoKey = 'undo';                        // text key of the button of the message with "Undo" (an edit has its own)
   var sel = [], helpShown = false, longTimer = null;   // sel: boxes selected for deletion (Ctrl + click, or long press)
   var $ = function (id) { return document.getElementById(id); };
 
@@ -174,6 +190,7 @@ button.danger { color: var(--danger) }
   var STORE_KEY = 'ramifai-lang', HELP_KEY = 'ramifai-help-multi';
   var STR = {
     en: { trash: 'Trash', fit: 'Fit', del: 'Delete', cancel: 'Cancel', undo: 'Undo', expand: 'Open the tree', restore: 'Restore', close: 'Close', langLabel: 'Language',
+      edit: 'Edit', editTitle: 'Edit this box', editKw: 'Keyword', editQ: 'Question', editA: 'Answer', save: 'Save', editEmpty: 'The keyword, the question and the answer cannot be empty.', editFail: 'Could not save: {e}', edited: 'Box edited.', editKept: 'The previous version is kept.', undoEdit: 'Undo',
       count: { one: '{n} box', other: '{n} boxes' },
       loadFail: 'The tree could not be loaded.', refreshFail: 'Could not refresh the tree: {e}', pickFail: 'Could not mark the box: {e}',
       cancelFail: 'Could not cancel: {e}', delFail: 'Could not delete: {e}', restoreFail: 'Could not restore: {e}',
@@ -188,6 +205,7 @@ button.danger { color: var(--danger) }
       ariaTree: 'Tree {t}', nextHere: 'Next question here', ariaNext: ', next question here', newBranch: '(new branch from the start)',
       auto: 'Auto: the assistant picks where each question goes. Tap a box to choose.' },
     fr: { trash: 'Corbeille', fit: 'Ajuster', del: 'Supprimer', cancel: 'Annuler', undo: 'Annuler la suppression', expand: "Ouvrir l'arbre", restore: 'Restaurer', close: 'Fermer', langLabel: 'Langue',
+      edit: 'Modifier', editTitle: 'Modifier cette boîte', editKw: 'Mot-clé', editQ: 'Question', editA: 'Réponse', save: 'Enregistrer', editEmpty: 'Le mot-clé, la question et la réponse ne peuvent pas être vides.', editFail: "Impossible d'enregistrer : {e}", edited: 'Boîte modifiée.', editKept: "L'ancienne version est conservée.", undoEdit: 'Annuler la modification',
       count: { one: '{n} boîte', other: '{n} boîtes' },
       loadFail: "Impossible de charger l'arbre.", refreshFail: "Impossible d'actualiser l'arbre : {e}", pickFail: 'Impossible de marquer la boîte : {e}',
       cancelFail: "Impossible d'annuler : {e}", delFail: 'Impossible de supprimer : {e}', restoreFail: 'Impossible de restaurer : {e}',
@@ -202,6 +220,7 @@ button.danger { color: var(--danger) }
       ariaTree: 'Arbre {t}', nextHere: 'Prochaine question ici', ariaNext: ', prochaine question ici', newBranch: '(nouvelle branche depuis le début)',
       auto: "Auto : l'assistant choisit où va chaque question. Touchez une boîte pour choisir." },
     es: { trash: 'Papelera', fit: 'Ajustar', del: 'Eliminar', cancel: 'Cancelar', undo: 'Deshacer', expand: 'Abrir el árbol', restore: 'Restaurar', close: 'Cerrar', langLabel: 'Idioma',
+      edit: 'Editar', editTitle: 'Editar esta caja', editKw: 'Palabra clave', editQ: 'Pregunta', editA: 'Respuesta', save: 'Guardar', editEmpty: 'La palabra clave, la pregunta y la respuesta no pueden estar vacías.', editFail: 'No se pudo guardar: {e}', edited: 'Caja editada.', editKept: 'Se conserva la versión anterior.', undoEdit: 'Deshacer',
       count: { one: '{n} caja', other: '{n} cajas' },
       loadFail: 'No se pudo cargar el árbol.', refreshFail: 'No se pudo actualizar el árbol: {e}', pickFail: 'No se pudo marcar la caja: {e}',
       cancelFail: 'No se pudo cancelar: {e}', delFail: 'No se pudo eliminar: {e}', restoreFail: 'No se pudo restaurar: {e}',
@@ -216,6 +235,7 @@ button.danger { color: var(--danger) }
       ariaTree: 'Árbol {t}', nextHere: 'Próxima pregunta aquí', ariaNext: ', próxima pregunta aquí', newBranch: '(nueva rama desde el inicio)',
       auto: 'Auto: el asistente elige dónde va cada pregunta. Toca una caja para elegir.' },
     pt: { trash: 'Lixeira', fit: 'Ajustar', del: 'Excluir', cancel: 'Cancelar', undo: 'Desfazer', expand: 'Abrir a árvore', restore: 'Restaurar', close: 'Fechar', langLabel: 'Idioma',
+      edit: 'Editar', editTitle: 'Editar esta caixa', editKw: 'Palavra-chave', editQ: 'Pergunta', editA: 'Resposta', save: 'Salvar', editEmpty: 'A palavra-chave, a pergunta e a resposta não podem ficar vazias.', editFail: 'Não foi possível salvar: {e}', edited: 'Caixa editada.', editKept: 'A versão anterior é mantida.', undoEdit: 'Desfazer',
       count: { one: '{n} caixa', other: '{n} caixas' },
       loadFail: 'Não foi possível carregar a árvore.', refreshFail: 'Não foi possível atualizar a árvore: {e}', pickFail: 'Não foi possível marcar a caixa: {e}',
       cancelFail: 'Não foi possível cancelar: {e}', delFail: 'Não foi possível excluir: {e}', restoreFail: 'Não foi possível restaurar: {e}',
@@ -230,6 +250,7 @@ button.danger { color: var(--danger) }
       ariaTree: 'Árvore {t}', nextHere: 'Próxima pergunta aqui', ariaNext: ', próxima pergunta aqui', newBranch: '(nova ramificação desde o início)',
       auto: 'Auto: o assistente escolhe onde vai cada pergunta. Toque em uma caixa para escolher.' },
     de: { trash: 'Papierkorb', fit: 'Anpassen', del: 'Löschen', cancel: 'Abbrechen', undo: 'Rückgängig', expand: 'Baum öffnen', restore: 'Wiederherstellen', close: 'Schließen', langLabel: 'Sprache',
+      edit: 'Bearbeiten', editTitle: 'Dieses Feld bearbeiten', editKw: 'Stichwort', editQ: 'Frage', editA: 'Antwort', save: 'Speichern', editEmpty: 'Stichwort, Frage und Antwort dürfen nicht leer sein.', editFail: 'Speichern nicht möglich: {e}', edited: 'Feld bearbeitet.', editKept: 'Die vorherige Version bleibt erhalten.', undoEdit: 'Rückgängig',
       count: { one: '{n} Feld', other: '{n} Felder' },
       loadFail: 'Der Baum konnte nicht geladen werden.', refreshFail: 'Der Baum konnte nicht aktualisiert werden: {e}', pickFail: 'Das Feld konnte nicht markiert werden: {e}',
       cancelFail: 'Abbrechen nicht möglich: {e}', delFail: 'Löschen nicht möglich: {e}', restoreFail: 'Wiederherstellen nicht möglich: {e}',
@@ -244,6 +265,7 @@ button.danger { color: var(--danger) }
       ariaTree: 'Baum {t}', nextHere: 'Nächste Frage hier', ariaNext: ', nächste Frage hier', newBranch: '(neuer Zweig ab dem Anfang)',
       auto: 'Auto: Der Assistent wählt, wohin jede Frage kommt. Tippe auf ein Feld, um zu wählen.' },
     ru: { trash: 'Корзина', fit: 'По размеру', del: 'Удалить', cancel: 'Отмена', undo: 'Отменить', expand: 'Открыть дерево', restore: 'Восстановить', close: 'Закрыть', langLabel: 'Язык',
+      edit: 'Изменить', editTitle: 'Изменить эту ячейку', editKw: 'Ключевое слово', editQ: 'Вопрос', editA: 'Ответ', save: 'Сохранить', editEmpty: 'Ключевое слово, вопрос и ответ не должны быть пустыми.', editFail: 'Не удалось сохранить: {e}', edited: 'Ячейка изменена.', editKept: 'Предыдущая версия сохранена.', undoEdit: 'Отменить',
       count: { one: '{n} ячейка', few: '{n} ячейки', many: '{n} ячеек', other: '{n} ячейки' },
       loadFail: 'Не удалось загрузить дерево.', refreshFail: 'Не удалось обновить дерево: {e}', pickFail: 'Не удалось отметить ячейку: {e}',
       cancelFail: 'Не удалось отменить: {e}', delFail: 'Не удалось удалить: {e}', restoreFail: 'Не удалось восстановить: {e}',
@@ -259,6 +281,7 @@ button.danger { color: var(--danger) }
       ariaTree: 'Дерево {t}', nextHere: 'Следующий вопрос здесь', ariaNext: ', следующий вопрос здесь', newBranch: '(новая ветка от начала)',
       auto: 'Авто: ассистент сам выбирает, куда пойдёт каждый вопрос. Нажмите на ячейку, чтобы выбрать.' },
     id: { trash: 'Tempat sampah', fit: 'Pas', del: 'Hapus', cancel: 'Batal', undo: 'Urungkan', expand: 'Buka pohon', restore: 'Pulihkan', close: 'Tutup', langLabel: 'Bahasa',
+      edit: 'Ubah', editTitle: 'Ubah kotak ini', editKw: 'Kata kunci', editQ: 'Pertanyaan', editA: 'Jawaban', save: 'Simpan', editEmpty: 'Kata kunci, pertanyaan, dan jawaban tidak boleh kosong.', editFail: 'Tidak dapat menyimpan: {e}', edited: 'Kotak diubah.', editKept: 'Versi sebelumnya disimpan.', undoEdit: 'Urungkan',
       count: { other: '{n} kotak' },
       loadFail: 'Pohon tidak dapat dimuat.', refreshFail: 'Tidak dapat memperbarui pohon: {e}', pickFail: 'Tidak dapat menandai kotak: {e}',
       cancelFail: 'Tidak dapat membatalkan: {e}', delFail: 'Tidak dapat menghapus: {e}', restoreFail: 'Tidak dapat memulihkan: {e}',
@@ -273,6 +296,7 @@ button.danger { color: var(--danger) }
       ariaTree: 'Pohon {t}', nextHere: 'Pertanyaan berikutnya di sini', ariaNext: ', pertanyaan berikutnya di sini', newBranch: '(cabang baru dari awal)',
       auto: 'Otomatis: asisten memilih ke mana setiap pertanyaan masuk. Ketuk sebuah kotak untuk memilih.' },
     zh: { trash: '回收站', fit: '适应', del: '删除', cancel: '取消', undo: '撤销', expand: '打开树', restore: '恢复', close: '关闭', langLabel: '语言',
+      edit: '编辑', editTitle: '编辑此框', editKw: '关键词', editQ: '问题', editA: '回答', save: '保存', editEmpty: '关键词、问题和回答都不能为空。', editFail: '无法保存：{e}', edited: '已修改该框。', editKept: '已保留上一版本。', undoEdit: '撤销',
       count: { other: '{n} 个框' },
       loadFail: '无法加载这棵树。', refreshFail: '无法刷新这棵树：{e}', pickFail: '无法标记该框：{e}',
       cancelFail: '无法取消：{e}', delFail: '无法删除：{e}', restoreFail: '无法恢复：{e}',
@@ -287,6 +311,7 @@ button.danger { color: var(--danger) }
       ariaTree: '树 {t}', nextHere: '下一个问题放这里', ariaNext: '，下一个问题放这里', newBranch: '（从起点开始的新分支）',
       auto: '自动：由助手决定每个问题放在哪里。点按一个框即可选择。' },
     ja: { trash: 'ゴミ箱', fit: '全体表示', del: '削除', cancel: 'キャンセル', undo: '元に戻す', expand: 'ツリーを開く', restore: '復元', close: '閉じる', langLabel: '言語',
+      edit: '編集', editTitle: 'このボックスを編集', editKw: 'キーワード', editQ: '質問', editA: '回答', save: '保存', editEmpty: 'キーワード、質問、回答は空にできません。', editFail: '保存できませんでした：{e}', edited: 'ボックスを編集しました。', editKept: '以前のバージョンは保管されています。', undoEdit: '元に戻す',
       count: { other: '{n} 個のボックス' },
       loadFail: 'ツリーを読み込めませんでした。', refreshFail: 'ツリーを更新できませんでした：{e}', pickFail: 'ボックスに印を付けられませんでした：{e}',
       cancelFail: 'キャンセルできませんでした：{e}', delFail: '削除できませんでした：{e}', restoreFail: '復元できませんでした：{e}',
@@ -301,6 +326,7 @@ button.danger { color: var(--danger) }
       ariaTree: 'ツリー {t}', nextHere: '次の質問はここ', ariaNext: '、次の質問はここ', newBranch: '（最初からの新しい枝）',
       auto: '自動：アシスタントが各質問の置き場所を選びます。ボックスをタップして選択できます。' },
     hi: { trash: 'ट्रैश', fit: 'फ़िट करें', del: 'हटाएँ', cancel: 'रद्द करें', undo: 'पूर्ववत करें', expand: 'पेड़ खोलें', restore: 'पुनः स्थापित करें', close: 'बंद करें', langLabel: 'भाषा',
+      edit: 'संपादित करें', editTitle: 'इस बॉक्स को संपादित करें', editKw: 'कीवर्ड', editQ: 'प्रश्न', editA: 'उत्तर', save: 'सहेजें', editEmpty: 'कीवर्ड, प्रश्न और उत्तर खाली नहीं हो सकते।', editFail: 'सहेजा नहीं जा सका: {e}', edited: 'बॉक्स संपादित हो गया।', editKept: 'पिछला संस्करण सुरक्षित रखा गया है।', undoEdit: 'पूर्ववत करें',
       count: { other: '{n} बॉक्स' },
       loadFail: 'पेड़ लोड नहीं हो सका।', refreshFail: 'पेड़ रीफ़्रेश नहीं हो सका: {e}', pickFail: 'बॉक्स पर निशान नहीं लग सका: {e}',
       cancelFail: 'रद्द नहीं हो सका: {e}', delFail: 'हटाया नहीं जा सका: {e}', restoreFail: 'पुनः स्थापित नहीं हो सका: {e}',
@@ -311,10 +337,11 @@ button.danger { color: var(--danger) }
       trashBoxes: 'इस पेड़ से हटाए गए बॉक्स (30 दिन तक रखे जाते हैं)', none: 'कोई नहीं।', trashTrees: 'हटाए गए पेड़',
       delTree: 'इस पेड़ को हटाएँ', delTreeConfirm: 'पूरा पेड़ हटाएँ? फिर से टैप करें',
       today: 'आज', days: { other: '{n} दिन पहले' },
-      erase: 'हमेशा के लिए हटाएँ', eraseConfirm: 'हमेशा के लिए? फिर से टैप करें', erased: 'बॉक्स हमेशा के लिए हटा दिया गया।', selCount: { other: '{n} बॉक्स चुने गए' }, deletedN: 'बॉक्स हटा दिए गए।', helpTitle: 'कई बॉक्स चुनें', helpPC: 'कंप्यूटर पर: Ctrl दबाए रखें और मनचाहे बॉक्स पर क्लिक करें, फिर हटाएँ पर टैप करें।', helpTouch: 'फ़ोन पर: किसी बॉक्स को देर तक दबाएँ, फिर बाकी पर टैप करें।', helpDont: 'यह सहायता दोबारा न दिखाएँ', helpOk: 'समझ गया',
+      erase: 'हमेशा के लिए हटाएँ', eraseConfirm: 'हमेशा के लिए? फिर से टैप करें', erased: 'बॉक्स हमेशा के लिए हटा दिया गया।', selCount: { other: '{n} बॉक्स चुने गए' }, deletedN: 'बॉक्स हटा दिए गए।', helpTitle: 'कई बॉक्स चुनें', helpPC: 'कंप्यूटर पर: Ctrl दबाए रखें और मनपसंद बॉक्स पर क्लिक करें, फिर हटाएँ पर टैप करें।', helpTouch: 'फ़ोन पर: किसी बॉक्स को देर तक दबाएँ, फिर बाकी पर टैप करें।', helpDont: 'यह सहायता दोबारा न दिखाएँ', helpOk: 'समझ गया',
       ariaTree: 'पेड़ {t}', nextHere: 'अगला प्रश्न यहाँ', ariaNext: ', अगला प्रश्न यहाँ', newBranch: '(शुरुआत से नई शाखा)',
       auto: 'ऑटो: सहायक तय करता है कि हर प्रश्न कहाँ जाएगा। चुनने के लिए किसी बॉक्स पर टैप करें।' },
     bn: { trash: 'ট্র্যাশ', fit: 'ফিট করুন', del: 'মুছুন', cancel: 'বাতিল', undo: 'পূর্বাবস্থায় ফেরান', expand: 'গাছ খুলুন', restore: 'পুনরুদ্ধার', close: 'বন্ধ করুন', langLabel: 'ভাষা',
+      edit: 'সম্পাদনা করুন', editTitle: 'এই বক্সটি সম্পাদনা করুন', editKw: 'কীওয়ার্ড', editQ: 'প্রশ্ন', editA: 'উত্তর', save: 'সংরক্ষণ করুন', editEmpty: 'কীওয়ার্ড, প্রশ্ন ও উত্তর খালি রাখা যাবে না।', editFail: 'সংরক্ষণ করা যায়নি: {e}', edited: 'বক্স সম্পাদনা করা হয়েছে।', editKept: 'আগের সংস্করণ রাখা আছে।', undoEdit: 'পূর্বাবস্থায় ফেরান',
       count: { other: '{n}টি বক্স' },
       loadFail: 'গাছটি লোড করা যায়নি।', refreshFail: 'গাছটি রিফ্রেশ করা যায়নি: {e}', pickFail: 'বক্সটি চিহ্নিত করা যায়নি: {e}',
       cancelFail: 'বাতিল করা যায়নি: {e}', delFail: 'মোছা যায়নি: {e}', restoreFail: 'পুনরুদ্ধার করা যায়নি: {e}',
@@ -329,6 +356,7 @@ button.danger { color: var(--danger) }
       ariaTree: 'গাছ {t}', nextHere: 'পরের প্রশ্ন এখানে', ariaNext: ', পরের প্রশ্ন এখানে', newBranch: '(শুরু থেকে নতুন শাখা)',
       auto: 'অটো: সহকারী ঠিক করে প্রতিটি প্রশ্ন কোথায় যাবে। বেছে নিতে একটি বক্সে ট্যাপ করুন।' },
     ar: { trash: 'سلة المحذوفات', fit: 'ملاءمة', del: 'حذف', cancel: 'إلغاء', undo: 'تراجع', expand: 'فتح الشجرة', restore: 'استعادة', close: 'إغلاق', langLabel: 'اللغة',
+      edit: 'تعديل', editTitle: 'تعديل هذا المربع', editKw: 'الكلمة المفتاحية', editQ: 'السؤال', editA: 'الجواب', save: 'حفظ', editEmpty: 'لا يمكن ترك الكلمة المفتاحية أو السؤال أو الجواب فارغًا.', editFail: 'تعذّر الحفظ: {e}', edited: 'تم تعديل المربع.', editKept: 'يتم الاحتفاظ بالنسخة السابقة.', undoEdit: 'تراجع',
       count: { one: 'مربع واحد', two: 'مربعان', few: '{n} مربعات', many: '{n} مربعًا', other: '{n} مربع' },
       loadFail: 'تعذّر تحميل الشجرة.', refreshFail: 'تعذّر تحديث الشجرة: {e}', pickFail: 'تعذّر تمييز المربع: {e}',
       cancelFail: 'تعذّر الإلغاء: {e}', delFail: 'تعذّر الحذف: {e}', restoreFail: 'تعذّرت الاستعادة: {e}',
@@ -344,6 +372,7 @@ button.danger { color: var(--danger) }
       ariaTree: 'الشجرة {t}', nextHere: 'السؤال التالي هنا', ariaNext: '، السؤال التالي هنا', newBranch: '(فرع جديد من البداية)',
       auto: 'تلقائي: المساعد يختار مكان كل سؤال. اضغط على مربع للاختيار.' },
     ur: { trash: 'ردی کی ٹوکری', fit: 'فٹ کریں', del: 'حذف کریں', cancel: 'منسوخ کریں', undo: 'واپس کریں', expand: 'درخت کھولیں', restore: 'بحال کریں', close: 'بند کریں', langLabel: 'زبان',
+      edit: 'ترمیم کریں', editTitle: 'اس خانے میں ترمیم کریں', editKw: 'کلیدی لفظ', editQ: 'سوال', editA: 'جواب', save: 'محفوظ کریں', editEmpty: 'کلیدی لفظ، سوال اور جواب خالی نہیں ہو سکتے۔', editFail: 'محفوظ نہیں ہو سکا: {e}', edited: 'خانہ تبدیل ہو گیا۔', editKept: 'پچھلا ورژن محفوظ رکھا گیا ہے۔', undoEdit: 'واپس کریں',
       count: { one: '{n} خانہ', other: '{n} خانے' },
       loadFail: 'درخت لوڈ نہیں ہو سکا۔', refreshFail: 'درخت ریفریش نہیں ہو سکا: {e}', pickFail: 'خانے پر نشان نہیں لگ سکا: {e}',
       cancelFail: 'منسوخ نہیں ہو سکا: {e}', delFail: 'حذف نہیں ہو سکا: {e}', restoreFail: 'بحال نہیں ہو سکا: {e}',
@@ -387,10 +416,11 @@ button.danger { color: var(--danger) }
     root.lang = lang;
     root.dir = RTL[lang] ? 'rtl' : 'ltr';
     $('trashBtn').textContent = t('trash'); $('fit').textContent = t('fit'); $('cancel').textContent = t('cancel');
-    $('undo').textContent = t('undo'); $('expand').textContent = t('expand');
+    $('undo').textContent = t(undoKey); $('expand').textContent = t('expand');
     $('lang').value = lang; $('lang').setAttribute('aria-label', t('langLabel'));
     ['helpTitle', 'helpPC', 'helpTouch', 'helpOk'].forEach(function (k) { $(k).textContent = t(k); });
     $('helpDontText').textContent = t('helpDont');
+    editorTexts();
     disarm(); disarmTree();
     if (tree) render();
     if (trashOpen && lastTrash) renderTrash(lastTrash);
@@ -550,9 +580,11 @@ button.danger { color: var(--danger) }
   });
 
   // ---------- Trash: delete, undo, restore ----------
-  function toast(text, undo) {                  // a message with "Undo" for a few seconds
+  function toast(text, undo, key) {                  // a message with "Undo" for a few seconds
     clearTimeout(toastTimer);
     undoAction = undo || null;
+    undoKey = key || 'undo';
+    $('undo').textContent = t(undoKey);
     $('toast').querySelector('.text').textContent = text;
     $('undo').hidden = !undo;
     $('toast').hidden = false;
@@ -626,6 +658,7 @@ button.danger { color: var(--danger) }
       showError('');
       stopPolling();
       tree = null; picked = null; sel = []; trashOpen = false; $('trash').hidden = true; $('banner').hidden = true; $('delTreeBtn').hidden = true;
+      closeEdit();
       $('thread').textContent = ''; $('count').textContent = '';
       $('map').textContent = '';
       $('map').appendChild(html('p', 'gone', t('treeInTrash')));
@@ -721,6 +754,89 @@ button.danger { color: var(--danger) }
     if (trashOpen) loadTrash(); else { $('trash').hidden = true; resize(); }
   });
 
+  // ---------- Edit a box ----------
+  // "Edit" (in the banner, next to "Delete", when one box is tapped) opens a window with the keyword, the question and the answer.
+  // "Save" sends them with the box's revision number (rev): the server refuses an edit made on an out-of-date copy, and keeps the
+  // previous version in the box. "Undo" puts that version back (tool undo_edit_box). The summary and the emoji are not touched.
+  var EDIT_KEYWORD_MAX = 30, EDIT_TEXT_MAX = 100000;    // same limits as add_exchange on the server
+  var editing = null, ed = null;                        // editing: { tree, id, rev, kw, q, a } as opened; ed: the elements of the window
+  var editBtn = document.createElement('button');
+  editBtn.id = 'edit'; editBtn.type = 'button'; editBtn.className = 'del'; editBtn.hidden = true;
+  $('banner').insertBefore(editBtn, $('del'));
+  function editorTexts() {
+    if (!ed) return;
+    ed.title.textContent = t('editTitle');
+    ed.lkw.textContent = t('editKw'); ed.lq.textContent = t('editQ'); ed.la.textContent = t('editA');
+    ed.save.textContent = t('save'); ed.cancel.textContent = t('cancel');
+  }
+  function openEdit(id) {
+    var n = tree && byId(id);
+    if (!n || id === ROOT || document.body.className !== 'full') return;
+    var box = $('editor');
+    closeEdit();
+    trashOpen = false; $('trash').hidden = true;
+    editing = { tree: name, id: id, rev: n.rev || 0, kw: n.kw || '', q: n.q || '', a: n.a || '' };
+    ed = { title: html('h2'), save: html('button', 'primary'), cancel: html('button') };
+    ed.save.type = 'button'; ed.cancel.type = 'button';
+    box.appendChild(ed.title);
+    [['kw', 'input', EDIT_KEYWORD_MAX, 'lkw'], ['q', 'textarea', EDIT_TEXT_MAX, 'lq'], ['a', 'textarea', EDIT_TEXT_MAX, 'la']].forEach(function (f) {
+      var label = html('label', 'field'), input = document.createElement(f[1]);
+      if (f[1] === 'input') input.type = 'text'; else input.rows = 5;
+      input.maxLength = f[2];
+      input.value = editing[f[0]];
+      input.dir = 'auto';
+      ed[f[0]] = input;
+      ed[f[3]] = html('span');
+      label.appendChild(ed[f[3]]);
+      label.appendChild(input);
+      box.appendChild(label);
+    });
+    var foot = html('div', 'foot');
+    foot.appendChild(ed.cancel);
+    foot.appendChild(ed.save);
+    box.appendChild(foot);
+    ed.save.addEventListener('click', saveEdit);
+    ed.cancel.addEventListener('click', closeEdit);
+    editorTexts();
+    box.hidden = false;
+    $('thread').hidden = true;                  // room for the window
+    ed.kw.focus();
+    resize();
+  }
+  function closeEdit() {
+    editing = null; ed = null;
+    $('editor').textContent = '';
+    $('editor').hidden = true;
+    $('thread').hidden = false;
+    resize();
+  }
+  function saveEdit() {
+    if (!editing || !ed || !tree) return;
+    var e = editing, treeName = name;
+    var kw = ed.kw.value.trim(), q = ed.q.value.trim(), a = ed.a.value.trim();
+    if (!kw || !q || !a) { showError(t('editEmpty')); return; }
+    if (kw === e.kw && q === e.q && a === e.a) { showError(''); closeEdit(); return; }   // nothing changed
+    ed.save.disabled = true;
+    callTool('edit_box', { tree: treeName, box: e.id, keyword: kw, question: q, answer: a, rev: e.rev }).then(function (r) {
+      showError('');
+      var n = tree && name === treeName && byId(e.id);
+      if (n) { n.kw = kw; n.q = q; n.a = a; n.rev = r.rev; }   // shown at once; refresh below brings the server's version
+      closeEdit();
+      if (tree) render();
+      toast(t('edited') + ' ' + t('editKept'), function () { undoEdit(treeName, e.id, r.rev); }, 'undoEdit');
+      refresh(true);
+    }, function (err) {
+      if (ed) ed.save.disabled = false;         // the window stays open: what was typed is not lost
+      showError(t('editFail', { e: err.message }));
+    });
+  }
+  function undoEdit(treeName, id, rev) {
+    return callTool('undo_edit_box', { tree: treeName, box: id, rev: rev }).then(function () { showError(''); refresh(true); },
+      function (err) { showError(t('restoreFail', { e: err.message })); refresh(true); });
+  }
+  editBtn.addEventListener('click', function () { if (picked) openEdit(picked); });
+  $('editor').addEventListener('keydown', function (e) { if (e.key === 'Escape') closeEdit(); });
+
   // ---------- Drawing ----------
   var byId = function (id) { for (var i = 0; i < tree.nodes.length; i++) if (tree.nodes[i].id === id) return tree.nodes[i]; return null; };
   var childrenOf = function (id) { return tree.nodes.filter(function (n) { return n.parent === id && n.id !== ROOT; }); };
@@ -762,6 +878,7 @@ button.danger { color: var(--danger) }
   }
   function render() {
     layout();
+    if (editing && (editing.tree !== name || !byId(editing.id))) closeEdit();   // its box or its tree is gone
     var on = {};
     pathTo(current()).forEach(function (n) { on[n.id] = true; });
     var svg = el('svg', { role: 'img', 'aria-label': t('ariaTree', { t: tree.title || '' }) });
@@ -826,6 +943,8 @@ button.danger { color: var(--danger) }
     $('cancel').hidden = !(n || sel.length);
     $('del').hidden = !(full && targets().length);
     $('delTreeBtn').hidden = !(full && tree);
+    editBtn.hidden = !(full && n && !sel.length && n.id !== ROOT);   // "Edit": one box is tapped
+    editBtn.textContent = t('edit');
     if (armed && armed !== targets().join(',')) disarm();
   }
 
