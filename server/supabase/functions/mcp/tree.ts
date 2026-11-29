@@ -9,7 +9,9 @@ export const KEYWORD_LENGTH = 30;        // longest keyword, as for keywords wri
 export const NAME_LENGTH = 100;          // longest tree name (the database checks it too)
 const ROOT_ICON = '🌱';
 
-export type Node = { id: string; parent: string | null; q: string; a: string; kw: string; sum: string; ico: string; by?: string };
+// Changes made from the drawing (migration 20261129060000_edit_box.sql): rev counts them, prev is the version before the last one
+export type Previous = { kw: string; q: string; a: string; at: string };
+export type Node = { id: string; parent: string | null; q: string; a: string; kw: string; sum: string; ico: string; by?: string; rev?: number; prev?: Previous };
 // trash: boxes deleted by the user (a box and the boxes under it), kept 30 days; see migration 20261129030000_trash.sql
 export type Trashed = { box: string; at: string; nodes: Node[] };
 export type Tree = { version?: number; nodes: Node[]; groups?: unknown[]; trash?: Trashed[] };
