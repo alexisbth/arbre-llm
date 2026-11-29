@@ -20,6 +20,8 @@
 // Language: 13 languages (see STR), chosen with the selector in the header, else the language the assistant reports, else the
 // browser's, else English; Arabic and Urdu are written right to left (the tree itself stays left to right).
 // Messages: JSON-RPC 2.0 through window.postMessage. One self-contained file, text inserted with textContent.
+// Answers are shown as Markdown on the side panel and full screen (bold, lists, code, tables...): turned into page elements,
+// never into HTML. In the conversation card they stay plain text (cut after 4 lines).
 export const VIEW_HTML = String.raw`<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -95,6 +97,22 @@ select { min-height: 44px; max-width: 9em; padding: 0 8px; border: var(--border-
 .q { margin: 4px 0; font-weight: var(--font-weight-semibold, 600) }
 .a { margin: 0; white-space: pre-wrap; color: var(--ink2) }
 .inline .a { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden }
+.a.md { white-space: normal }
+.md p, .md ul, .md ol, .md pre, .md blockquote, .md .mscroll, .md hr { margin: 6px 0 }
+.md > :first-child { margin-top: 0 } .md > :last-child { margin-bottom: 0 }
+.md .mh { font-weight: var(--font-weight-semibold, 600); color: var(--ink) }
+.md ul, .md ol { padding-inline-start: 1.4em }
+.md li { margin: 2px 0 }
+.md code { font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); font-size: .92em; padding: 1px 4px; border-radius: 4px; background: var(--bg) }
+.md pre { padding: 8px 10px; border-radius: 8px; background: var(--bg); overflow-x: auto; direction: ltr; text-align: left }
+.md pre code { padding: 0; background: none; white-space: pre }
+.md blockquote { padding-inline-start: 10px; border-inline-start: 3px solid var(--line) }
+.md .mscroll { overflow-x: auto }
+.md table { border-collapse: collapse; font-size: var(--font-text-sm-size, 14px) }
+.md th, .md td { padding: 4px 8px; border: 1px solid var(--line); text-align: start; vertical-align: top }
+.md th { background: var(--bg); font-weight: var(--font-weight-semibold, 600) }
+.md hr { border: 0; border-top: 1px solid var(--line) }
+.md p, .md li, .md td, .md th, .md blockquote { unicode-bidi: plaintext }
 .down { margin: -4px 0 4px; text-align: center; color: var(--ink3) }
 .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px }
 .kw, .q, .a, h1, #banner .where { unicode-bidi: plaintext }
@@ -300,25 +318,25 @@ button.danger { color: var(--danger) }
       erase: '完全に削除', eraseConfirm: '完全に削除しますか？もう一度タップ', erased: 'ボックスを完全に削除しました。', selCount: { other: '{n} 個のボックスを選択中' }, deletedN: 'ボックスを削除しました。', helpTitle: '複数のボックスを選択', helpPC: 'パソコン：Ctrl キーを押したまま選びたいボックスをクリックし、「削除」をタップします。', helpTouch: 'スマートフォン：ボックスを長押しし、続けて他のボックスをタップします。', helpDont: '今後このヒントを表示しない', helpOk: 'わかりました',
       ariaTree: 'ツリー {t}', nextHere: '次の質問はここ', ariaNext: '、次の質問はここ', newBranch: '（最初からの新しい枝）',
       auto: '自動：アシスタントが各質問の置き場所を選びます。ボックスをタップして選択できます。' },
-    hi: { trash: 'ट्रैश', fit: 'फ़िट करें', del: 'हटाएँ', cancel: 'रद्द करें', undo: 'पूर्ववत करें', expand: 'पेड़ खोलें', restore: 'पुनः स्थापित करें', close: 'बंद करें', langLabel: 'भाषा',
+    hi: { trash: 'ट्रैश', fit: 'फ़िट करें', del: 'हटाएँ', cancel: 'रद्द करें', undo: 'पूर्ववत करें', expand: 'पेड़ खोलें', restore: 'पुनः स्थापित करें', close: 'बंद करें', langLabel: 'भाषा',
       count: { other: '{n} बॉक्स' },
-      loadFail: 'पेड़ लोड नहीं हो सका।', refreshFail: 'पेड़ रीफ़्रेश नहीं हो सका: {e}', pickFail: 'बॉक्स पर निशान नहीं लग सका: {e}',
+      loadFail: 'पेड़ लोड नहीं हो सका।', refreshFail: 'पेड़ रीफ़्रेश नहीं हो सका: {e}', pickFail: 'बॉक्स पर निशान नहीं लग सका: {e}',
       cancelFail: 'रद्द नहीं हो सका: {e}', delFail: 'हटाया नहीं जा सका: {e}', restoreFail: 'पुनः स्थापित नहीं हो सका: {e}',
-      delTreeFail: 'पेड़ हटाया नहीं जा सका: {e}', trashFail: 'ट्रैश पढ़ा नहीं जा सका: {e}',
+      delTreeFail: 'पेड़ हटाया नहीं जा सका: {e}', trashFail: 'ट्रैश पढ़ा नहीं जा सका: {e}',
       confirm1: 'हटाएँ? फिर से टैप करें',
       deleted1: 'बॉक्स हटा दिया गया।', kept: 'ट्रैश में 30 दिन तक रखा जाएगा।',
-      treeDeleted: 'पेड़ हटा दिया गया।', treeInTrash: 'यह पेड़ ट्रैश में है।',
-      trashBoxes: 'इस पेड़ से हटाए गए बॉक्स (30 दिन तक रखे जाते हैं)', none: 'कोई नहीं।', trashTrees: 'हटाए गए पेड़',
-      delTree: 'इस पेड़ को हटाएँ', delTreeConfirm: 'पूरा पेड़ हटाएँ? फिर से टैप करें',
+      treeDeleted: 'पेड़ हटा दिया गया।', treeInTrash: 'यह पेड़ ट्रैश में है।',
+      trashBoxes: 'इस पेड़ से हटाए गए बॉक्स (30 दिन तक रखे जाते हैं)', none: 'कोई नहीं।', trashTrees: 'हटाए गए पेड़',
+      delTree: 'इस पेड़ को हटाएँ', delTreeConfirm: 'पूरा पेड़ हटाएँ? फिर से टैप करें',
       today: 'आज', days: { other: '{n} दिन पहले' },
       erase: 'हमेशा के लिए हटाएँ', eraseConfirm: 'हमेशा के लिए? फिर से टैप करें', erased: 'बॉक्स हमेशा के लिए हटा दिया गया।', selCount: { other: '{n} बॉक्स चुने गए' }, deletedN: 'बॉक्स हटा दिए गए।', helpTitle: 'कई बॉक्स चुनें', helpPC: 'कंप्यूटर पर: Ctrl दबाए रखें और मनचाहे बॉक्स पर क्लिक करें, फिर हटाएँ पर टैप करें।', helpTouch: 'फ़ोन पर: किसी बॉक्स को देर तक दबाएँ, फिर बाकी पर टैप करें।', helpDont: 'यह सहायता दोबारा न दिखाएँ', helpOk: 'समझ गया',
-      ariaTree: 'पेड़ {t}', nextHere: 'अगला प्रश्न यहाँ', ariaNext: ', अगला प्रश्न यहाँ', newBranch: '(शुरुआत से नई शाखा)',
+      ariaTree: 'पेड़ {t}', nextHere: 'अगला प्रश्न यहाँ', ariaNext: ', अगला प्रश्न यहाँ', newBranch: '(शुरुआत से नई शाखा)',
       auto: 'ऑटो: सहायक तय करता है कि हर प्रश्न कहाँ जाएगा। चुनने के लिए किसी बॉक्स पर टैप करें।' },
     bn: { trash: 'ট্র্যাশ', fit: 'ফিট করুন', del: 'মুছুন', cancel: 'বাতিল', undo: 'পূর্বাবস্থায় ফেরান', expand: 'গাছ খুলুন', restore: 'পুনরুদ্ধার', close: 'বন্ধ করুন', langLabel: 'ভাষা',
       count: { other: '{n}টি বক্স' },
       loadFail: 'গাছটি লোড করা যায়নি।', refreshFail: 'গাছটি রিফ্রেশ করা যায়নি: {e}', pickFail: 'বক্সটি চিহ্নিত করা যায়নি: {e}',
       cancelFail: 'বাতিল করা যায়নি: {e}', delFail: 'মোছা যায়নি: {e}', restoreFail: 'পুনরুদ্ধার করা যায়নি: {e}',
-      delTreeFail: 'গাছটি মোছা যায়নি: {e}', trashFail: 'ট্র্যাশ পড়া যায়নি: {e}',
+      delTreeFail: 'গাছটি মোছা যায়নি: {e}', trashFail: 'ট্র্যাশ পড়া যায়নি: {e}',
       confirm1: 'মুছবেন? আবার ট্যাপ করুন',
       deleted1: 'বক্সটি মুছে ফেলা হয়েছে।', kept: 'ট্র্যাশে 30 দিন রাখা হবে।',
       treeDeleted: 'গাছটি মুছে ফেলা হয়েছে।', treeInTrash: 'এই গাছটি ট্র্যাশে আছে।',
@@ -746,6 +764,106 @@ button.danger { color: var(--danger) }
     return e;
   }
 
+  // ---------- Markdown (answers on the side panel and full screen) ----------
+  // The text becomes page elements one by one, never HTML, so nothing written in an answer can run. Handled: paragraphs,
+  // headings, bold, italic, strike-through, inline code, code blocks, lists (nested), quotes, tables, rules. A link is shown
+  // as its text followed by its address (no active link). Anything else stays plain text. \x60 is the backquote sign.
+  var MD_MAX = 30000;                           // longer answers stay plain text (keeps the page fast)
+  var INLINE = /\x60([^\x60\n]+)\x60|\*\*([^\s*](?:[\s\S]*?[^\s*])?)\*\*|~~([^\s~](?:[\s\S]*?[^\s~])?)~~|\*([^\s*](?:[^*\n]*[^\s*])?)\*|\[([^\]\n]+)\]\(([^)\s]+)\)/;
+  var FENCE = /^\s*\x60\x60\x60/, HEADING = /^\s{0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/, RULE = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
+  var ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/, QUOTE = /^\s{0,3}>\s?/, CELLSEP = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+  function inlineMd(parent, s) {                // text with **bold**, *italic*, ~~struck~~, code and [links](address)
+    while (s) {
+      var m = INLINE.exec(s), node;
+      if (!m) { parent.appendChild(document.createTextNode(s)); return; }
+      if (m.index) parent.appendChild(document.createTextNode(s.slice(0, m.index)));
+      if (m[1] != null) node = html('code', '', m[1]);
+      else if (m[2] != null) { node = html('strong'); inlineMd(node, m[2]); }
+      else if (m[3] != null) { node = html('s'); inlineMd(node, m[3]); }
+      else if (m[4] != null) { node = html('em'); inlineMd(node, m[4]); }
+      else node = document.createTextNode(m[5] + ' (' + m[6] + ')');
+      parent.appendChild(node);
+      s = s.slice(m.index + m[0].length);
+    }
+  }
+  function isTable(L, i) { return i + 1 < L.length && L[i].indexOf('|') >= 0 && L[i + 1].indexOf('|') >= 0 && CELLSEP.test(L[i + 1]); }
+  function startsBlock(L, i) { return FENCE.test(L[i]) || HEADING.test(L[i]) || RULE.test(L[i]) || ITEM.test(L[i]) || QUOTE.test(L[i]) || isTable(L, i); }
+  function cells(line) { return line.trim().replace(/^\|/, '').replace(/\|\s*$/, '').split('|'); }
+  function listMd(box, L, i) {                  // a list, with sub-lists by indentation; returns the next line to read
+    var stack = [], last = null;                // stack: the open lists, from the outermost; last: the latest item
+    while (i < L.length) {
+      var m = L[i].match(ITEM);
+      if (!m) {
+        if (!L[i].trim() && i + 1 < L.length && ITEM.test(L[i + 1])) { i++; continue; }   // a blank line inside the list
+        if (last && /^\s{2,}\S/.test(L[i]) && !FENCE.test(L[i])) { last.appendChild(html('br')); inlineMd(last, L[i].trim()); i++; continue; }
+        break;
+      }
+      var indent = m[1].replace(/\t/g, '    ').length, ordered = m[2].charAt(0) >= '0' && m[2].charAt(0) <= '9';
+      while (stack.length && indent < stack[stack.length - 1].indent) stack.pop();
+      if (!stack.length || indent > stack[stack.length - 1].indent) {
+        var l = html(ordered ? 'ol' : 'ul');
+        if (ordered && parseInt(m[2], 10) !== 1) l.setAttribute('start', String(parseInt(m[2], 10)));
+        (stack.length ? last : box).appendChild(l);
+        stack.push({ indent: indent, el: l });
+      }
+      last = html('li');
+      inlineMd(last, m[3]);
+      stack[stack.length - 1].el.appendChild(last);
+      i++;
+    }
+    return i;
+  }
+  function tableMd(box, L, i) {                 // a table: header line, separator line, then the rows
+    var head = cells(L[i]), wrap = html('div', 'mscroll'), table = html('table'), thead = html('thead'), tr = html('tr'), body = html('tbody');
+    head.forEach(function (c) { var th = html('th'); inlineMd(th, c.trim()); tr.appendChild(th); });
+    thead.appendChild(tr);
+    table.appendChild(thead);
+    for (i += 2; i < L.length && L[i].trim() && L[i].indexOf('|') >= 0; i++) {
+      var r = cells(L[i]), row = html('tr');
+      for (var k = 0; k < head.length; k++) { var td = html('td'); inlineMd(td, (r[k] || '').trim()); row.appendChild(td); }
+      body.appendChild(row);
+    }
+    table.appendChild(body);
+    wrap.appendChild(table);
+    box.appendChild(wrap);
+    return i;
+  }
+  function markdown(box, text) {                // fills box with the elements of a Markdown text
+    var L = text.replace(/\r\n?/g, '\n').split('\n'), i = 0, m;
+    while (i < L.length) {
+      var line = L[i];
+      if (!line.trim()) { i++; continue; }
+      if (FENCE.test(line)) {                   // code block, up to the closing fence (or the end of the text)
+        var code = [], pre = html('pre');
+        for (i++; i < L.length && !/^\s*\x60\x60\x60\s*$/.test(L[i]); i++) code.push(L[i]);
+        i++;
+        pre.appendChild(html('code', '', code.join('\n')));
+        box.appendChild(pre);
+      } else if ((m = line.match(HEADING))) { var h = html('p', 'mh'); inlineMd(h, m[2]); box.appendChild(h); i++; }
+      else if (RULE.test(line)) { box.appendChild(html('hr')); i++; }
+      else if (isTable(L, i)) i = tableMd(box, L, i);
+      else if (QUOTE.test(line)) {
+        var quoted = [], bq = html('blockquote');
+        for (; i < L.length && QUOTE.test(L[i]); i++) quoted.push(L[i].replace(QUOTE, ''));
+        markdown(bq, quoted.join('\n'));
+        box.appendChild(bq);
+      } else if (ITEM.test(line)) i = listMd(box, L, i);
+      else {                                    // paragraph: lines kept as they are, one under the other
+        var para = [line], p = html('p', 'mp');
+        for (i++; i < L.length && L[i].trim() && !startsBlock(L, i); i++) para.push(L[i]);
+        para.forEach(function (s, j) { if (j) p.appendChild(html('br')); inlineMd(p, s.trim()); });
+        box.appendChild(p);
+      }
+    }
+  }
+  function answerBox(text) {                    // the answer as Markdown; plain text if it is too long or anything goes wrong
+    if (text.length <= MD_MAX) {
+      var box = html('div', 'a md');
+      try { markdown(box, text); return box; } catch (e) {}
+    }
+    return html('p', 'a', text);
+  }
+
   // Layout: y = depth; x = leaf rank, each parent centred above its children (as in the app)
   function layout() {
     pos = {};
@@ -841,7 +959,7 @@ button.danger { color: var(--danger) }
       var card = html('article', 'exchange' + (i === path.length - 1 ? ' current' : ''));
       card.appendChild(html('p', 'kw', label(n)));
       card.appendChild(html('p', 'q', n.q || ''));
-      card.appendChild(html('p', 'a', n.a || ''));
+      card.appendChild(full ? answerBox(n.a || '') : html('p', 'a', n.a || ''));   // Markdown only where there is room
       box.appendChild(card);
     });
     if (full && path.length) requestAnimationFrame(function () { var cur = box.querySelector('.current'); if (cur) cur.scrollIntoView({ block: 'nearest' }); });
