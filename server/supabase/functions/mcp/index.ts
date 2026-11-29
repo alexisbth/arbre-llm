@@ -41,6 +41,13 @@ const INSTRUCTIONS = 'Ramifai keeps conversations as trees. Each box holds one q
   'keyword, a one-sentence summary and an emoji; its parent is the box it follows from. When the user says "start ' +
   'Ramifai" (in any language), call start_ramifai (with the tree name if the user gives one): from then on, record every exchange with ' +
   'add_exchange, except the start command itself, which is not part of the tree. ' +
+  'The user may also start in their own words, without that exact phrase, in any language: for example "keep this ' +
+  'conversation in Ramifai", "save this as a tree", "continue the tree test2". That is a start command too. ' +
+  'Never start on your own: if the user only mentions Ramifai (a question about the app, its code, its settings...) ' +
+  'or asks to list or show trees, do not call start_ramifai and record nothing. If it is unclear whether the user ' +
+  'wants this conversation recorded, ask once "Shall I record this conversation in Ramifai?" and call start_ramifai ' +
+  'only after a clear yes. The question and the yes are part of the start: do not record them. If the answer is no, ' +
+  'or the user ignores the question, do not ask again in this conversation. ' +
   'start_ramifai and show_tree also draw the tree for the user, so there is no need to describe its shape.';
 
 // What the assistant must do once Ramifai is started; repeated in every add_exchange answer so it is not forgotten
@@ -117,7 +124,10 @@ function buildServer(db: SupabaseClient): McpServer {
     title: 'Start Ramifai',
     description: 'Call when the user says "start Ramifai" (in any language, e.g. "démarrer Ramifai") or asks to keep ' +
       'this conversation as a Ramifai tree. Opens the tree of that name, or creates it if it does not exist, and draws ' +
-      'it. From then on, record every exchange with add_exchange, but not the start command itself.',
+      'it. From then on, record every exchange with add_exchange, but not the start command itself. ' +
+      'Also call it when the user clearly asks, in their own words, to record this conversation or to continue a tree ' +
+      '(e.g. "keep this in Ramifai", "continue the tree test2"), or after a clear yes to your question "Shall I record ' +
+      'this conversation in Ramifai?". Do not call it just because Ramifai is mentioned, nor to list or show trees.',
     inputSchema: z.object({
       tree: z.string().min(1).max(tree.TITLE_LENGTH).optional()
         .describe('Name the user gave to the tree (e.g. "test2"), exactly as said: opened if it exists, created if not. ' +
