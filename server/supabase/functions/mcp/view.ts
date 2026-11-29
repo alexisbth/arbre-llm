@@ -151,7 +151,9 @@ button.danger { color: var(--danger) }
 <script>
 (function () {
   var PROTOCOL = '2026-01-26';                 // MCP Apps version this page speaks
-  var ROOT = 'root', GAP_X = 170, GAP_Y = 96, W = 150, H = 40, ARROW_GAP = 7, KEYWORD_LENGTH = 15;
+  var ROOT = 'root', GAP_Y = 96, H = 40, ARROW_GAP = 7;
+  var W_MIN = 96, W_MAX = 240, PAD_X = 16, SPACE_X = 20;   // a box is as wide as its title, from W_MIN to W_MAX; SPACE_X: gap between boxes
+  var LABEL_FONT = '600 14px ', CHAR_W = 9;    // font of ".box text" above; CHAR_W: width per character if text cannot be measured
   var FLAG_W = 150, FLAG_H = 24, FLAG_GAP = 10, FLAG_TIP = 6;   // the "Next question here" flag above the tapped box
   var INLINE_MAP_MAX = 240;                    // px: tallest map in the conversation
   var ZOOM_MIN = 0.2, ZOOM_MAX = 3, ZOOM_FIT_MAX = 1.2, WHEEL = 0.0015, TAP = 8, MARGIN = 24;
@@ -732,7 +734,16 @@ button.danger { color: var(--danger) }
   var latest = function () { var n = tree.nodes[tree.nodes.length - 1]; return n ? n.id : ROOT; };
   var current = function () { return picked || latest(); };   // the box whose thread is shown
   var label = function (n) { return (n.ico ? n.ico + ' ' : '') + (n.kw || ''); };
-  var shorten = function (s, n) { return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+  // Titles are measured with the page's font; a title too long for the widest box is cut with "…"
+  var ruler = document.createElement('canvas').getContext('2d');
+  function textWidth(s) { return ruler ? ruler.measureText(s).width : Array.from(s).length * CHAR_W; }
+  function fitLabel(s) {
+    var room = W_MAX - 2 * PAD_X;
+    if (textWidth(s) <= room) return s;
+    var chars = Array.from(s);                  // whole characters, so an emoji is never cut in two
+    while (chars.length > 1 && textWidth(chars.join('') + '…') > room) chars.pop();
+    return chars.join('').trimEnd() + '…';
+  }
   function el(tag, attrs, text) {
     var e = document.createElementNS(SVGNS, tag);
     for (var k in attrs) e.setAttribute(k, attrs[k]);
@@ -746,14 +757,27 @@ button.danger { color: var(--danger) }
     return e;
   }
 
-  // Layout: y = depth; x = leaf rank, each parent centred above its children (as in the app)
+  // Layout: y = depth; each box as wide as its title; leaves left to right, each parent centred above its children
+  // (as in the app). edge[d]: right side of the boxes already placed at depth d. A box that would come closer than
+  // SPACE_X to them moves right, with everything under it.
   function layout() {
     pos = {};
-    var leaf = 0;
+    var edge = [];
+    if (ruler) ruler.font = LABEL_FONT + getComputedStyle(document.body).fontFamily;
+    function setEdge(d, right) { edge[d] = edge[d] == null ? right : Math.max(edge[d], right); }
+    function shift(id, dx) { pos[id].x += dx; childrenOf(id).forEach(function (c) { shift(c.id, dx); }); }
+    function mark(id) { setEdge(pos[id].d, pos[id].x + pos[id].w / 2); childrenOf(id).forEach(function (c) { mark(c.id); }); }
     function place(id, depth) {
-      var k = childrenOf(id).map(function (n) { return n.id; });
-      k.forEach(function (c) { place(c, depth + 1); });
-      pos[id] = { x: k.length ? (pos[k[0]].x + pos[k[k.length - 1]].x) / 2 : (leaf++) * GAP_X, y: depth * GAP_Y };
+      var text = fitLabel(label(byId(id)));
+      var w = Math.min(W_MAX, Math.max(W_MIN, textWidth(text) + 2 * PAD_X));
+      var kids = childrenOf(id);
+      kids.forEach(function (c) { place(c.id, depth + 1); });
+      var x = kids.length ? (pos[kids[0].id].x + pos[kids[kids.length - 1].id].x) / 2
+        : edge[depth] == null ? w / 2 : edge[depth] + SPACE_X + w / 2;
+      pos[id] = { x: x, y: depth * GAP_Y, d: depth, w: w, text: text };
+      var room = edge[depth] == null ? -Infinity : edge[depth] + SPACE_X;
+      if (x - w / 2 < room) { shift(id, room - (x - w / 2)); mark(id); }
+      else setEdge(depth, x + w / 2);
     }
     // The "Start" box only shows an empty tree: once there is a first exchange, it is left out and the first
     // boxes take its place (several boxes side by side when new subjects start from the root)
@@ -785,9 +809,10 @@ button.danger { color: var(--danger) }
       var g = el('g', { 'class': 'box' + (n.id === ROOT ? ' root' : '') + (n.id === picked ? ' picked' : on[n.id] ? ' on' : '') + (sel.indexOf(n.id) >= 0 ? ' sel' : ''),
         transform: 'translate(' + pos[n.id].x + ',' + pos[n.id].y + ')', 'data-id': n.id, tabindex: 0, role: 'button',
         'aria-label': (n.kw || '') + (n.id === picked ? t('ariaNext') : '') });
-      if (n.id === picked) g.appendChild(el('rect', { 'class': 'halo', x: -W / 2, y: -H / 2, width: W, height: H, rx: H / 2 }));
-      g.appendChild(el('rect', { 'class': 'body', x: -W / 2, y: -H / 2, width: W, height: H, rx: H / 2 }));
-      g.appendChild(el('text', { 'text-anchor': 'middle', dy: '0.35em' }, shorten(label(n), KEYWORD_LENGTH)));
+      var w = pos[n.id].w;
+      if (n.id === picked) g.appendChild(el('rect', { 'class': 'halo', x: -w / 2, y: -H / 2, width: w, height: H, rx: H / 2 }));
+      g.appendChild(el('rect', { 'class': 'body', x: -w / 2, y: -H / 2, width: w, height: H, rx: H / 2 }));
+      g.appendChild(el('text', { 'text-anchor': 'middle', dy: '0.35em' }, pos[n.id].text));
       g.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (e.ctrlKey || e.metaKey || sel.length) toggleSel(n.id); else pick(n.id); } });
       layer.appendChild(g);
     });
@@ -853,10 +878,13 @@ button.danger { color: var(--danger) }
     if (layer) layer.setAttribute('transform', 'translate(' + view.x + ',' + view.y + ') scale(' + view.k + ')');
   }
   function bounds() {
-    var xs = [], ys = [];
-    for (var id in pos) { xs.push(pos[id].x); ys.push(pos[id].y); }
+    var x0 = Infinity, x1 = -Infinity, ys = [];
+    for (var id in pos) {
+      var half = id === picked ? Math.max(pos[id].w, FLAG_W) / 2 : pos[id].w / 2;   // the flag can be wider than its box
+      x0 = Math.min(x0, pos[id].x - half); x1 = Math.max(x1, pos[id].x + half); ys.push(pos[id].y);
+    }
     var flag = picked ? FLAG_GAP + FLAG_H : 0;   // room for the flag above the top row
-    return { x0: Math.min.apply(null, xs) - W / 2 - MARGIN, x1: Math.max.apply(null, xs) + W / 2 + MARGIN,
+    return { x0: x0 - MARGIN, x1: x1 + MARGIN,
       y0: Math.min.apply(null, ys) - H / 2 - MARGIN - flag, y1: Math.max.apply(null, ys) + H / 2 + MARGIN };
   }
   function fit() {
@@ -888,7 +916,7 @@ button.danger { color: var(--danger) }
   function keepInView(id) {                     // centres a box that is outside the map (side panel or full screen)
     var p = pos[id], m = $('map');
     if (!p || document.body.className !== 'full') return;
-    var x = p.x * view.k + view.x, y = p.y * view.k + view.y, edge = (W / 2) * view.k;
+    var x = p.x * view.k + view.x, y = p.y * view.k + view.y, edge = (p.w / 2) * view.k;
     if (x < edge || x > m.clientWidth - edge || y < edge || y > m.clientHeight - edge) {
       view.x = m.clientWidth / 2 - p.x * view.k;
       view.y = m.clientHeight / 2 - p.y * view.k;
