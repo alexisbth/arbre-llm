@@ -309,7 +309,7 @@ function buildServer(db: SupabaseClient): McpServer {
         'subject). Leave out to follow the last box.'),
       question: z.string().min(1).max(TEXT_LENGTH).describe("The user's question, as asked"),
       answer: z.string().min(1).max(TEXT_LENGTH).describe('The full answer'),
-      keyword: z.string().min(1).max(tree.KEYWORD_LENGTH).describe('1 to 3 words naming the box'),
+      keyword: z.string().min(1).max(tree.KEYWORD_LENGTH).describe('1 to 3 short words naming the box, ideally under 20 characters: it is the label of the box in the drawing'),
       summary: z.string().min(1).max(TEXT_LENGTH).describe('One sentence summing up the answer'),
       emoji: z.string().max(EMOJI_LENGTH).optional().describe('One emoji for the box'),
     }),
