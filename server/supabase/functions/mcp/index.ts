@@ -23,7 +23,7 @@ import { z } from 'npm:zod@4';
 import * as tree from './tree.ts';
 import { VIEW_HTML } from './view.ts';
 
-const VERSION = '0.6.0';
+const VERSION = '0.6.1';
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const PUBLIC_KEY = Deno.env.get('SUPABASE_ANON_KEY')!;          // public key: only lets requests reach the API
 const RESOURCE = `${SUPABASE_URL}/functions/v1/mcp`;            // this connector's public address
@@ -200,13 +200,13 @@ function buildServer(db: SupabaseClient): McpServer {
 
   // ----- Trash. For the drawing only: deleting is the user's decision, taken in the drawing, so the assistant has no tool
   // to delete or restore anything. Nothing is erased at once: a tree or a box stays 30 days in the trash (see the
-  // migration 20261129030000_trash.sql). Each call also erases what has been there more than 30 days.
+  // migrations 20261129030000_trash.sql and later). Each call also erases what has been there more than 30 days.
   const trashing = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
   const purge = async () => { await db.rpc('purge_trash'); };           // best effort: a failure here never blocks the user
 
   server.registerTool('delete_box', {
     title: 'Delete a box',
-    description: 'Put a box and the boxes under it in the trash, for the drawn view only.',
+    description: 'Put one box in the trash (the boxes under it move up to its parent), for the drawn view only.',
     inputSchema: z.object({ tree: treeName, box: boxId }),
     annotations: trashing,
     _meta: appOnly,
@@ -215,12 +215,12 @@ function buildServer(db: SupabaseClient): McpServer {
     if (error) throw new Error(error.message);
     if (data === null) throw new Error(`No box "${box}" in the tree "${name}".`);
     await purge();
-    return { text: `${data} box(es) put in the trash.`, data: { tree: name, box, removed: data } };
+    return { text: 'Box put in the trash.', data: { tree: name, box, removed: data } };
   }));
 
   server.registerTool('restore_box', {
     title: 'Restore a box',
-    description: 'Take a box (and the boxes that were under it) out of the trash, for the drawn view only.',
+    description: 'Take a box out of the trash and hang its former children under it again, for the drawn view only.',
     inputSchema: z.object({ tree: treeName, box: boxId }),
     annotations: trashing,
     _meta: appOnly,
@@ -228,7 +228,20 @@ function buildServer(db: SupabaseClient): McpServer {
     const { data, error } = await db.rpc('restore_tree_node', { tree_name: name, box });
     if (error) throw new Error(error.message);
     if (data === null) throw new Error(`Nothing to restore for "${box}" in the tree "${name}".`);
-    return { text: `${data} box(es) restored.`, data: { tree: name, box, restored: data } };
+    return { text: 'Box restored.', data: { tree: name, box, restored: data } };
+  }));
+
+  server.registerTool('erase_box', {
+    title: 'Delete a trashed box for good',
+    description: 'Erase one box of the trash for good (nothing else is touched), for the drawn view only.',
+    inputSchema: z.object({ tree: treeName, box: boxId }),
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+    _meta: appOnly,
+  }, reply(async ({ tree: name, box }: { tree: string; box: string }) => {
+    const { data, error } = await db.rpc('erase_trashed_box', { tree_name: name, box });
+    if (error) throw new Error(error.message);
+    if (data === null) throw new Error(`Nothing in the trash for "${box}" in the tree "${name}".`);
+    return { text: 'Box erased for good.', data: { tree: name, box, erased: data } };
   }));
 
   server.registerTool('delete_tree', {
