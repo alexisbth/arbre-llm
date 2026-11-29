@@ -308,7 +308,8 @@ function buildServer(db: SupabaseClient): McpServer {
       parent: boxId.optional().describe(`Id of the box the question follows from by subject ("${tree.ROOT}" for a new ` +
         'subject). Leave out to follow the last box.'),
       question: z.string().min(1).max(TEXT_LENGTH).describe("The user's question, as asked"),
-      answer: z.string().min(1).max(TEXT_LENGTH).describe('The full answer'),
+      answer: z.string().min(1).max(TEXT_LENGTH).describe('The full answer, in Markdown exactly as written for the user: keep line breaks, ' +
+        '**bold**, lists, tables and code blocks. Do not flatten it into one line of plain text.'),
       keyword: z.string().min(1).max(tree.KEYWORD_LENGTH).describe('1 to 3 words naming the box'),
       summary: z.string().min(1).max(TEXT_LENGTH).describe('One sentence summing up the answer'),
       emoji: z.string().max(EMOJI_LENGTH).optional().describe('One emoji for the box'),
