@@ -532,8 +532,7 @@ button.danger { color: var(--danger) }
       : 'Ramifai: no box is tapped any more in the tree "' + name + '"; choose where the next box goes.';
     request('ui/update-model-context', { content: [{ type: 'text', text: text }] }).catch(function () {});
   }
-  $('cancel').addEventListener('click', function () {
-    if (sel.length) { sel = []; disarm(); render(); return; }
+  function unpick() {                           // no box is "Next question here" any more
     var before = picked;
     picked = null;
     picking++;
@@ -544,6 +543,10 @@ button.danger { color: var(--danger) }
       render();
       showError(t('cancelFail', { e: e.message }));
     });
+  }
+  $('cancel').addEventListener('click', function () {
+    if (sel.length) { sel = []; disarm(); render(); return; }
+    unpick();
   });
 
   // ---------- Trash: delete, undo, restore ----------
@@ -940,6 +943,10 @@ button.danger { color: var(--danger) }
       if (start && !start.moved && start.id && !start.long) {
         var full = document.body.className === 'full';
         if (full && (start.ctrl || sel.length)) toggleSel(start.id); else pick(start.id);   // Ctrl + click, or a selection under way
+      }
+      else if (start && !start.moved && !start.id && document.body.className === 'full' && tree) {   // a tap on the empty background clears everything chosen
+        if (sel.length) { sel = []; disarm(); render(); }
+        if (picked) unpick();
       }
       start = null;
     }
