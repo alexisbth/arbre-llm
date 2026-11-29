@@ -10,7 +10,9 @@ export const NAME_LENGTH = 100;          // longest tree name (the database chec
 const ROOT_ICON = '🌱';
 
 export type Node = { id: string; parent: string | null; q: string; a: string; kw: string; sum: string; ico: string; by?: string };
-export type Tree = { version?: number; nodes: Node[]; groups?: unknown[] };
+// trash: boxes deleted by the user (a box and the boxes under it), kept 30 days; see migration 20261129030000_trash.sql
+export type Trashed = { box: string; at: string; nodes: Node[] };
+export type Tree = { version?: number; nodes: Node[]; groups?: unknown[]; trash?: Trashed[] };
 
 export const titleOf = (data: Tree) => data.nodes.find(n => n.id === ROOT)?.kw || '';
 
