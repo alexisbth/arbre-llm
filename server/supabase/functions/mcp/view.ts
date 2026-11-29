@@ -11,8 +11,11 @@
 // get_tree_view, which only pages can call, so the whole tree is not sent to the model again. It asks again every
 // few seconds while it is shown, so new boxes appear as the conversation goes on.
 // Deleting (side panel or full screen only): with a box tapped, "Delete" (tap twice) puts that box in the
-// trash (the boxes under it move up to its parent, so the chain is kept); "Trash" lists what can be restored (boxes of this tree, deleted trees) and deletes the whole tree. Every
-// deletion shows an "Undo". Things stay 30 days in the trash. Only the user can do this: the assistant has no such tool.
+// trash (the boxes under it move up to its parent, so the chain is kept). Several boxes: Ctrl + click (computer) or a long
+// press (phone) selects, then plain taps add or remove boxes; "Delete" puts them all in the trash; a help window explains it
+// the first time (a box to tick hides it for good). "Trash" lists what can be restored or erased for good (boxes of this tree,
+// deleted trees). "Delete this tree" (below the map) puts the whole tree in the trash. Every deletion shows an "Undo".
+// Things stay 30 days in the trash. Only the user can do this: the assistant has no such tool.
 // Colours, font and radii come from the assistant's style variables, so the page looks like the chat around it.
 // Language: 13 languages (see STR), chosen with the selector in the header, else the language the assistant reports, else the
 // browser's, else English; Arabic and Urdu are written right to left (the tree itself stays left to right).
@@ -108,6 +111,14 @@ select { min-height: 44px; max-width: 9em; padding: 0 8px; border: var(--border-
 #trash .none { margin: 0 0 4px; color: var(--ink3) }
 #trash .foot { display: flex; justify-content: space-between; gap: 8px; margin-top: 8px }
 button.danger { color: var(--danger) }
+.box.sel rect.body { stroke: var(--danger); stroke-width: 3; stroke-dasharray: 6 3 }
+#help { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgb(0 0 0 / .45) }
+#help .card { max-width: 420px; padding: 16px 18px; border-radius: var(--radius); background: var(--bg); color: var(--ink); box-shadow: 0 8px 28px rgb(0 0 0 / .35) }
+#help h2 { margin: 0 0 8px; font-size: var(--font-heading-md-size, 16px) }
+#help p { margin: 6px 0 }
+#help label { display: flex; align-items: center; gap: 8px; margin: 12px 0; min-height: 44px; font-size: var(--font-text-sm-size, 14px) }
+#help input { width: 20px; height: 20px }
+#delTreeBtn { margin-inline-end: auto }
 .gone { margin: 0; padding: 24px 14px; text-align: center; color: var(--ink3) }
 [hidden] { display: none !important }
 </style>
@@ -128,7 +139,14 @@ button.danger { color: var(--danger) }
   <section id="trash" hidden></section>
   <div id="map"><div class="skeleton" id="skeleton"></div></div>
   <section id="thread"></section>
-  <div class="actions"><button id="expand" class="primary" type="button" hidden>Open the tree</button></div>
+  <div class="actions"><button id="delTreeBtn" class="danger" type="button" hidden>Delete this tree</button><button id="expand" class="primary" type="button" hidden>Open the tree</button></div>
+</div>
+<div id="help" role="dialog" aria-modal="true" aria-labelledby="helpTitle" hidden>
+  <div class="card">
+    <h2 id="helpTitle"></h2><p id="helpPC"></p><p id="helpTouch"></p>
+    <label><input type="checkbox" id="helpDont"><span id="helpDontText"></span></label>
+    <button id="helpOk" class="primary" type="button"></button>
+  </div>
 </div>
 <script>
 (function () {
@@ -137,13 +155,14 @@ button.danger { color: var(--danger) }
   var FLAG_W = 150, FLAG_H = 24, FLAG_GAP = 10, FLAG_TIP = 6;   // the "Next question here" flag above the tapped box
   var INLINE_MAP_MAX = 240;                    // px: tallest map in the conversation
   var ZOOM_MIN = 0.2, ZOOM_MAX = 3, ZOOM_FIT_MAX = 1.2, WHEEL = 0.0015, TAP = 8, MARGIN = 24;
-  var TOAST_MS = 15000, ARM_MS = 4000;       // how long "Undo" stays, and how long "Delete" waits for its second tap
+  var TOAST_MS = 15000, ARM_MS = 4000, LONG_MS = 500;       // how long "Undo" stays, and how long "Delete" waits for its second tap
   var POLL_MS = 4000, IDLE_STOP_MS = 30 * 60 * 1000;   // look for new boxes every 4 s; stop after 30 min without change
   var SVGNS = 'http://www.w3.org/2000/svg';
   var nextId = 1, pending = {}, context = {}, hostCaps = {}, ready = false;
   var name = null, tree = null, picked = null, pos = {}, view = { x: 0, y: 0, k: 1 }, mapSize = null;
   var timer = null, lastChange = 0, polling = false, picking = 0;   // picking: taps not saved yet
-  var undoAction = null, toastTimer = null, armed = null, armTimer = null, trashOpen = false, armedTree = false;
+  var undoAction = null, toastTimer = null, armed = null, armTimer = null, trashOpen = false, armedTree = false, armTreeTimer = null;
+  var sel = [], helpShown = false, longTimer = null;   // sel: boxes selected for deletion (Ctrl + click, or long press)
   var $ = function (id) { return document.getElementById(id); };
 
   // ---------- Language ----------
@@ -152,7 +171,7 @@ button.danger { color: var(--danger) }
   var LANGS = [['en', 'English'], ['zh', '中文'], ['hi', 'हिन्दी'], ['es', 'Español'], ['ar', 'العربية'], ['fr', 'Français'], ['bn', 'বাংলা'],
     ['pt', 'Português'], ['id', 'Bahasa Indonesia'], ['ur', 'اردو'], ['ru', 'Русский'], ['de', 'Deutsch'], ['ja', '日本語']];
   var RTL = { ar: true, ur: true };            // written right to left (the drawing of the tree itself stays left to right)
-  var STORE_KEY = 'ramifai-lang';
+  var STORE_KEY = 'ramifai-lang', HELP_KEY = 'ramifai-help-multi';
   var STR = {
     en: { trash: 'Trash', fit: 'Fit', del: 'Delete', cancel: 'Cancel', undo: 'Undo', expand: 'Open the tree', restore: 'Restore', close: 'Close', langLabel: 'Language',
       count: { one: '{n} box', other: '{n} boxes' },
@@ -165,6 +184,7 @@ button.danger { color: var(--danger) }
       trashBoxes: 'Boxes deleted from this tree (kept 30 days)', none: 'None.', trashTrees: 'Deleted trees',
       delTree: 'Delete this tree', delTreeConfirm: 'Delete the whole tree? Tap again',
       today: 'today', days: { one: '{n} day ago', other: '{n} days ago' },
+      erase: 'Delete forever', eraseConfirm: 'Forever? Tap again', erased: 'Box deleted forever.', selCount: { one: '{n} box selected', other: '{n} boxes selected' }, deletedN: 'Boxes deleted.', helpTitle: 'Select several boxes', helpPC: 'On a computer: hold Ctrl and click the boxes you want, then tap Delete.', helpTouch: 'On a phone: press and hold a box, then tap the others.', helpDont: "Don't show this again", helpOk: 'Got it',
       ariaTree: 'Tree {t}', nextHere: 'Next question here', ariaNext: ', next question here', newBranch: '(new branch from the start)',
       auto: 'Auto: the assistant picks where each question goes. Tap a box to choose.' },
     fr: { trash: 'Corbeille', fit: 'Ajuster', del: 'Supprimer', cancel: 'Annuler', undo: 'Annuler la suppression', expand: "Ouvrir l'arbre", restore: 'Restaurer', close: 'Fermer', langLabel: 'Langue',
@@ -178,6 +198,7 @@ button.danger { color: var(--danger) }
       trashBoxes: 'Boîtes supprimées de cet arbre (conservées 30 jours)', none: 'Rien.', trashTrees: 'Arbres supprimés',
       delTree: 'Supprimer cet arbre', delTreeConfirm: "Supprimer tout l'arbre ? Touchez à nouveau",
       today: "aujourd'hui", days: { one: 'il y a {n} jour', other: 'il y a {n} jours' },
+      erase: 'Supprimer définitivement', eraseConfirm: 'Définitivement ? Touchez à nouveau', erased: 'Boîte supprimée définitivement.', selCount: { one: '{n} boîte sélectionnée', other: '{n} boîtes sélectionnées' }, deletedN: 'Boîtes supprimées.', helpTitle: 'Sélectionner plusieurs boîtes', helpPC: 'Sur ordinateur : maintenez Ctrl et cliquez sur les boîtes voulues, puis touchez Supprimer.', helpTouch: 'Sur téléphone : appuyez longuement sur une boîte, puis touchez les autres.', helpDont: 'Ne plus afficher cette aide', helpOk: 'Compris',
       ariaTree: 'Arbre {t}', nextHere: 'Prochaine question ici', ariaNext: ', prochaine question ici', newBranch: '(nouvelle branche depuis le début)',
       auto: "Auto : l'assistant choisit où va chaque question. Touchez une boîte pour choisir." },
     es: { trash: 'Papelera', fit: 'Ajustar', del: 'Eliminar', cancel: 'Cancelar', undo: 'Deshacer', expand: 'Abrir el árbol', restore: 'Restaurar', close: 'Cerrar', langLabel: 'Idioma',
@@ -191,6 +212,7 @@ button.danger { color: var(--danger) }
       trashBoxes: 'Cajas eliminadas de este árbol (se conservan 30 días)', none: 'Nada.', trashTrees: 'Árboles eliminados',
       delTree: 'Eliminar este árbol', delTreeConfirm: '¿Eliminar todo el árbol? Toca de nuevo',
       today: 'hoy', days: { one: 'hace {n} día', other: 'hace {n} días' },
+      erase: 'Eliminar definitivamente', eraseConfirm: '¿Definitivamente? Toca de nuevo', erased: 'Caja eliminada definitivamente.', selCount: { one: '{n} caja seleccionada', other: '{n} cajas seleccionadas' }, deletedN: 'Cajas eliminadas.', helpTitle: 'Seleccionar varias cajas', helpPC: 'En ordenador: mantén Ctrl y haz clic en las cajas que quieras, luego toca Eliminar.', helpTouch: 'En el móvil: mantén pulsada una caja y luego toca las demás.', helpDont: 'No volver a mostrar esta ayuda', helpOk: 'Entendido',
       ariaTree: 'Árbol {t}', nextHere: 'Próxima pregunta aquí', ariaNext: ', próxima pregunta aquí', newBranch: '(nueva rama desde el inicio)',
       auto: 'Auto: el asistente elige dónde va cada pregunta. Toca una caja para elegir.' },
     pt: { trash: 'Lixeira', fit: 'Ajustar', del: 'Excluir', cancel: 'Cancelar', undo: 'Desfazer', expand: 'Abrir a árvore', restore: 'Restaurar', close: 'Fechar', langLabel: 'Idioma',
@@ -204,6 +226,7 @@ button.danger { color: var(--danger) }
       trashBoxes: 'Caixas excluídas desta árvore (mantidas por 30 dias)', none: 'Nada.', trashTrees: 'Árvores excluídas',
       delTree: 'Excluir esta árvore', delTreeConfirm: 'Excluir a árvore inteira? Toque novamente',
       today: 'hoje', days: { one: 'há {n} dia', other: 'há {n} dias' },
+      erase: 'Excluir definitivamente', eraseConfirm: 'Definitivamente? Toque novamente', erased: 'Caixa excluída definitivamente.', selCount: { one: '{n} caixa selecionada', other: '{n} caixas selecionadas' }, deletedN: 'Caixas excluídas.', helpTitle: 'Selecionar várias caixas', helpPC: 'No computador: mantenha Ctrl e clique nas caixas desejadas, depois toque em Excluir.', helpTouch: 'No celular: pressione e segure uma caixa, depois toque nas outras.', helpDont: 'Não mostrar esta ajuda novamente', helpOk: 'Entendi',
       ariaTree: 'Árvore {t}', nextHere: 'Próxima pergunta aqui', ariaNext: ', próxima pergunta aqui', newBranch: '(nova ramificação desde o início)',
       auto: 'Auto: o assistente escolhe onde vai cada pergunta. Toque em uma caixa para escolher.' },
     de: { trash: 'Papierkorb', fit: 'Anpassen', del: 'Löschen', cancel: 'Abbrechen', undo: 'Rückgängig', expand: 'Baum öffnen', restore: 'Wiederherstellen', close: 'Schließen', langLabel: 'Sprache',
@@ -217,6 +240,7 @@ button.danger { color: var(--danger) }
       trashBoxes: 'Aus diesem Baum gelöschte Felder (30 Tage aufbewahrt)', none: 'Keine.', trashTrees: 'Gelöschte Bäume',
       delTree: 'Diesen Baum löschen', delTreeConfirm: 'Ganzen Baum löschen? Nochmal tippen',
       today: 'heute', days: { one: 'vor {n} Tag', other: 'vor {n} Tagen' },
+      erase: 'Endgültig löschen', eraseConfirm: 'Endgültig? Nochmal tippen', erased: 'Feld endgültig gelöscht.', selCount: { one: '{n} Feld ausgewählt', other: '{n} Felder ausgewählt' }, deletedN: 'Felder gelöscht.', helpTitle: 'Mehrere Felder auswählen', helpPC: 'Am Computer: Strg gedrückt halten und die gewünschten Felder anklicken, dann auf Löschen tippen.', helpTouch: 'Am Handy: ein Feld lange drücken, dann die anderen antippen.', helpDont: 'Diese Hilfe nicht mehr anzeigen', helpOk: 'Verstanden',
       ariaTree: 'Baum {t}', nextHere: 'Nächste Frage hier', ariaNext: ', nächste Frage hier', newBranch: '(neuer Zweig ab dem Anfang)',
       auto: 'Auto: Der Assistent wählt, wohin jede Frage kommt. Tippe auf ein Feld, um zu wählen.' },
     ru: { trash: 'Корзина', fit: 'По размеру', del: 'Удалить', cancel: 'Отмена', undo: 'Отменить', expand: 'Открыть дерево', restore: 'Восстановить', close: 'Закрыть', langLabel: 'Язык',
@@ -231,6 +255,7 @@ button.danger { color: var(--danger) }
       trashBoxes: 'Ячейки, удалённые из этого дерева (хранятся 30 дней)', none: 'Пусто.', trashTrees: 'Удалённые деревья',
       delTree: 'Удалить это дерево', delTreeConfirm: 'Удалить всё дерево? Нажмите ещё раз',
       today: 'сегодня', days: { one: '{n} день назад', few: '{n} дня назад', many: '{n} дней назад', other: '{n} дня назад' },
+      erase: 'Удалить навсегда', eraseConfirm: 'Навсегда? Нажмите ещё раз', erased: 'Ячейка удалена навсегда.', selCount: { one: 'Выбрана {n} ячейка', few: 'Выбрано {n} ячейки', many: 'Выбрано {n} ячеек', other: 'Выбрано {n} ячейки' }, deletedN: 'Ячейки удалены.', helpTitle: 'Выбор нескольких ячеек', helpPC: 'На компьютере: удерживайте Ctrl и щёлкайте нужные ячейки, затем нажмите «Удалить».', helpTouch: 'На телефоне: нажмите и удерживайте ячейку, затем нажимайте остальные.', helpDont: 'Больше не показывать эту подсказку', helpOk: 'Понятно',
       ariaTree: 'Дерево {t}', nextHere: 'Следующий вопрос здесь', ariaNext: ', следующий вопрос здесь', newBranch: '(новая ветка от начала)',
       auto: 'Авто: ассистент сам выбирает, куда пойдёт каждый вопрос. Нажмите на ячейку, чтобы выбрать.' },
     id: { trash: 'Tempat sampah', fit: 'Pas', del: 'Hapus', cancel: 'Batal', undo: 'Urungkan', expand: 'Buka pohon', restore: 'Pulihkan', close: 'Tutup', langLabel: 'Bahasa',
@@ -244,6 +269,7 @@ button.danger { color: var(--danger) }
       trashBoxes: 'Kotak yang dihapus dari pohon ini (disimpan 30 hari)', none: 'Kosong.', trashTrees: 'Pohon yang dihapus',
       delTree: 'Hapus pohon ini', delTreeConfirm: 'Hapus seluruh pohon? Ketuk lagi',
       today: 'hari ini', days: { other: '{n} hari lalu' },
+      erase: 'Hapus permanen', eraseConfirm: 'Permanen? Ketuk lagi', erased: 'Kotak dihapus permanen.', selCount: { other: '{n} kotak dipilih' }, deletedN: 'Kotak dihapus.', helpTitle: 'Pilih beberapa kotak', helpPC: 'Di komputer: tahan Ctrl dan klik kotak yang diinginkan, lalu ketuk Hapus.', helpTouch: 'Di ponsel: tekan lama sebuah kotak, lalu ketuk yang lain.', helpDont: 'Jangan tampilkan bantuan ini lagi', helpOk: 'Mengerti',
       ariaTree: 'Pohon {t}', nextHere: 'Pertanyaan berikutnya di sini', ariaNext: ', pertanyaan berikutnya di sini', newBranch: '(cabang baru dari awal)',
       auto: 'Otomatis: asisten memilih ke mana setiap pertanyaan masuk. Ketuk sebuah kotak untuk memilih.' },
     zh: { trash: '回收站', fit: '适应', del: '删除', cancel: '取消', undo: '撤销', expand: '打开树', restore: '恢复', close: '关闭', langLabel: '语言',
@@ -257,6 +283,7 @@ button.danger { color: var(--danger) }
       trashBoxes: '已从这棵树删除的框（保留 30 天）', none: '无。', trashTrees: '已删除的树',
       delTree: '删除这棵树', delTreeConfirm: '删除整棵树？再点一次',
       today: '今天', days: { other: '{n} 天前' },
+      erase: '永久删除', eraseConfirm: '永久删除？再点一次', erased: '已永久删除该框。', selCount: { other: '已选择 {n} 个框' }, deletedN: '已删除这些框。', helpTitle: '选择多个框', helpPC: '在电脑上：按住 Ctrl 并点击要选的框，然后点“删除”。', helpTouch: '在手机上：长按一个框，然后点按其他框。', helpDont: '不再显示此提示', helpOk: '知道了',
       ariaTree: '树 {t}', nextHere: '下一个问题放这里', ariaNext: '，下一个问题放这里', newBranch: '（从起点开始的新分支）',
       auto: '自动：由助手决定每个问题放在哪里。点按一个框即可选择。' },
     ja: { trash: 'ゴミ箱', fit: '全体表示', del: '削除', cancel: 'キャンセル', undo: '元に戻す', expand: 'ツリーを開く', restore: '復元', close: '閉じる', langLabel: '言語',
@@ -270,6 +297,7 @@ button.danger { color: var(--danger) }
       trashBoxes: 'このツリーから削除されたボックス（30日間保管）', none: 'なし。', trashTrees: '削除されたツリー',
       delTree: 'このツリーを削除', delTreeConfirm: 'ツリー全体を削除しますか？もう一度タップ',
       today: '今日', days: { other: '{n} 日前' },
+      erase: '完全に削除', eraseConfirm: '完全に削除しますか？もう一度タップ', erased: 'ボックスを完全に削除しました。', selCount: { other: '{n} 個のボックスを選択中' }, deletedN: 'ボックスを削除しました。', helpTitle: '複数のボックスを選択', helpPC: 'パソコン：Ctrl キーを押したまま選びたいボックスをクリックし、「削除」をタップします。', helpTouch: 'スマートフォン：ボックスを長押しし、続けて他のボックスをタップします。', helpDont: '今後このヒントを表示しない', helpOk: 'わかりました',
       ariaTree: 'ツリー {t}', nextHere: '次の質問はここ', ariaNext: '、次の質問はここ', newBranch: '（最初からの新しい枝）',
       auto: '自動：アシスタントが各質問の置き場所を選びます。ボックスをタップして選択できます。' },
     hi: { trash: 'ट्रैश', fit: 'फ़िट करें', del: 'हटाएँ', cancel: 'रद्द करें', undo: 'पूर्ववत करें', expand: 'पेड़ खोलें', restore: 'पुनः स्थापित करें', close: 'बंद करें', langLabel: 'भाषा',
@@ -283,6 +311,7 @@ button.danger { color: var(--danger) }
       trashBoxes: 'इस पेड़ से हटाए गए बॉक्स (30 दिन तक रखे जाते हैं)', none: 'कोई नहीं।', trashTrees: 'हटाए गए पेड़',
       delTree: 'इस पेड़ को हटाएँ', delTreeConfirm: 'पूरा पेड़ हटाएँ? फिर से टैप करें',
       today: 'आज', days: { other: '{n} दिन पहले' },
+      erase: 'हमेशा के लिए हटाएँ', eraseConfirm: 'हमेशा के लिए? फिर से टैप करें', erased: 'बॉक्स हमेशा के लिए हटा दिया गया।', selCount: { other: '{n} बॉक्स चुने गए' }, deletedN: 'बॉक्स हटा दिए गए।', helpTitle: 'कई बॉक्स चुनें', helpPC: 'कंप्यूटर पर: Ctrl दबाए रखें और मनचाहे बॉक्स पर क्लिक करें, फिर हटाएँ पर टैप करें।', helpTouch: 'फ़ोन पर: किसी बॉक्स को देर तक दबाएँ, फिर बाकी पर टैप करें।', helpDont: 'यह सहायता दोबारा न दिखाएँ', helpOk: 'समझ गया',
       ariaTree: 'पेड़ {t}', nextHere: 'अगला प्रश्न यहाँ', ariaNext: ', अगला प्रश्न यहाँ', newBranch: '(शुरुआत से नई शाखा)',
       auto: 'ऑटो: सहायक तय करता है कि हर प्रश्न कहाँ जाएगा। चुनने के लिए किसी बॉक्स पर टैप करें।' },
     bn: { trash: 'ট্র্যাশ', fit: 'ফিট করুন', del: 'মুছুন', cancel: 'বাতিল', undo: 'পূর্বাবস্থায় ফেরান', expand: 'গাছ খুলুন', restore: 'পুনরুদ্ধার', close: 'বন্ধ করুন', langLabel: 'ভাষা',
@@ -296,6 +325,7 @@ button.danger { color: var(--danger) }
       trashBoxes: 'এই গাছ থেকে মোছা বক্স (30 দিন রাখা হয়)', none: 'কিছু নেই।', trashTrees: 'মোছা গাছ',
       delTree: 'এই গাছটি মুছুন', delTreeConfirm: 'পুরো গাছ মুছবেন? আবার ট্যাপ করুন',
       today: 'আজ', days: { other: '{n} দিন আগে' },
+      erase: 'চিরতরে মুছুন', eraseConfirm: 'চিরতরে? আবার ট্যাপ করুন', erased: 'বক্সটি চিরতরে মুছে ফেলা হয়েছে।', selCount: { other: '{n}টি বক্স নির্বাচিত' }, deletedN: 'বক্সগুলো মুছে ফেলা হয়েছে।', helpTitle: 'একাধিক বক্স নির্বাচন করুন', helpPC: 'কম্পিউটারে: Ctrl চেপে ধরে পছন্দের বক্সগুলোতে ক্লিক করুন, তারপর মুছুন-এ ট্যাপ করুন।', helpTouch: 'ফোনে: একটি বক্স দীর্ঘক্ষণ চেপে ধরুন, তারপর বাকিগুলোতে ট্যাপ করুন।', helpDont: 'এই সহায়তা আর দেখাবেন না', helpOk: 'বুঝেছি',
       ariaTree: 'গাছ {t}', nextHere: 'পরের প্রশ্ন এখানে', ariaNext: ', পরের প্রশ্ন এখানে', newBranch: '(শুরু থেকে নতুন শাখা)',
       auto: 'অটো: সহকারী ঠিক করে প্রতিটি প্রশ্ন কোথায় যাবে। বেছে নিতে একটি বক্সে ট্যাপ করুন।' },
     ar: { trash: 'سلة المحذوفات', fit: 'ملاءمة', del: 'حذف', cancel: 'إلغاء', undo: 'تراجع', expand: 'فتح الشجرة', restore: 'استعادة', close: 'إغلاق', langLabel: 'اللغة',
@@ -310,6 +340,7 @@ button.danger { color: var(--danger) }
       trashBoxes: 'مربعات محذوفة من هذه الشجرة (تُحفظ 30 يومًا)', none: 'لا شيء.', trashTrees: 'أشجار محذوفة',
       delTree: 'حذف هذه الشجرة', delTreeConfirm: 'حذف الشجرة كاملة؟ اضغط مرة أخرى',
       today: 'اليوم', days: { one: 'منذ يوم واحد', two: 'منذ يومين', few: 'منذ {n} أيام', many: 'منذ {n} يومًا', other: 'منذ {n} يوم' },
+      erase: 'حذف نهائي', eraseConfirm: 'نهائيًا؟ اضغط مرة أخرى', erased: 'تم حذف المربع نهائيًا.', selCount: { one: 'تم تحديد مربع واحد', two: 'تم تحديد مربعين', few: 'تم تحديد {n} مربعات', many: 'تم تحديد {n} مربعًا', other: 'تم تحديد {n} مربع' }, deletedN: 'تم حذف المربعات.', helpTitle: 'تحديد عدة مربعات', helpPC: 'على الكمبيوتر: اضغط مع الاستمرار على Ctrl وانقر على المربعات المطلوبة، ثم اضغط حذف.', helpTouch: 'على الهاتف: اضغط مطولًا على مربع ثم اضغط على البقية.', helpDont: 'عدم إظهار هذه المساعدة مرة أخرى', helpOk: 'فهمت',
       ariaTree: 'الشجرة {t}', nextHere: 'السؤال التالي هنا', ariaNext: '، السؤال التالي هنا', newBranch: '(فرع جديد من البداية)',
       auto: 'تلقائي: المساعد يختار مكان كل سؤال. اضغط على مربع للاختيار.' },
     ur: { trash: 'ردی کی ٹوکری', fit: 'فٹ کریں', del: 'حذف کریں', cancel: 'منسوخ کریں', undo: 'واپس کریں', expand: 'درخت کھولیں', restore: 'بحال کریں', close: 'بند کریں', langLabel: 'زبان',
@@ -323,6 +354,7 @@ button.danger { color: var(--danger) }
       trashBoxes: 'اس درخت سے حذف کیے گئے خانے (30 دن رکھے جاتے ہیں)', none: 'کوئی نہیں۔', trashTrees: 'حذف شدہ درخت',
       delTree: 'اس درخت کو حذف کریں', delTreeConfirm: 'پورا درخت حذف کریں؟ دوبارہ ٹیپ کریں',
       today: 'آج', days: { other: '{n} دن پہلے' },
+      erase: 'ہمیشہ کے لیے حذف کریں', eraseConfirm: 'ہمیشہ کے لیے؟ دوبارہ ٹیپ کریں', erased: 'خانہ ہمیشہ کے لیے حذف ہو گیا۔', selCount: { one: '{n} خانہ منتخب', other: '{n} خانے منتخب' }, deletedN: 'خانے حذف ہو گئے۔', helpTitle: 'کئی خانے منتخب کریں', helpPC: 'کمپیوٹر پر: Ctrl دبائے رکھیں اور مطلوبہ خانوں پر کلک کریں، پھر حذف کریں پر ٹیپ کریں۔', helpTouch: 'فون پر: کسی خانے کو دیر تک دبائیں، پھر باقی پر ٹیپ کریں۔', helpDont: 'یہ مدد دوبارہ نہ دکھائیں', helpOk: 'سمجھ گیا',
       ariaTree: 'درخت {t}', nextHere: 'اگلا سوال یہاں', ariaNext: '، اگلا سوال یہاں', newBranch: '(شروع سے نئی شاخ)',
       auto: 'خودکار: اسسٹنٹ طے کرتا ہے کہ ہر سوال کہاں جائے۔ منتخب کرنے کے لیے کسی خانے پر ٹیپ کریں۔' }
   };
@@ -357,7 +389,9 @@ button.danger { color: var(--danger) }
     $('trashBtn').textContent = t('trash'); $('fit').textContent = t('fit'); $('cancel').textContent = t('cancel');
     $('undo').textContent = t('undo'); $('expand').textContent = t('expand');
     $('lang').value = lang; $('lang').setAttribute('aria-label', t('langLabel'));
-    disarm();
+    ['helpTitle', 'helpPC', 'helpTouch', 'helpOk'].forEach(function (k) { $(k).textContent = t(k); });
+    $('helpDontText').textContent = t('helpDont');
+    disarm(); disarmTree();
     if (tree) render();
     if (trashOpen && lastTrash) renderTrash(lastTrash);
     resize();
@@ -447,6 +481,7 @@ button.danger { color: var(--danger) }
       var grew = !tree || t.nodes.length !== tree.nodes.length;
       var before = picked;
       tree = t;
+      sel = sel.filter(function (id) { return byId(id); });
       if (!picking) picked = t.next || null;   // while a tap is being saved, the page's choice stands
       lastChange = Date.now();
       if (before && !picked) tellModel(null);   // the tapped box was used: the assistant chooses again
@@ -466,6 +501,13 @@ button.danger { color: var(--danger) }
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') wake(); });
 
   // ---------- "Next question here" ----------
+  function toggleSel(id) {                      // adds a box to the selection, or takes it out (the first box is never deletable)
+    if (!tree || id === ROOT || document.body.className !== 'full') return;
+    var i = sel.indexOf(id);
+    if (i >= 0) sel.splice(i, 1); else sel.push(id);
+    disarm();
+    render();
+  }
   function pick(id) {
     if (!tree || id === picked) return;
     var before = picked;
@@ -491,6 +533,7 @@ button.danger { color: var(--danger) }
     request('ui/update-model-context', { content: [{ type: 'text', text: text }] }).catch(function () {});
   }
   $('cancel').addEventListener('click', function () {
+    if (sel.length) { sel = []; disarm(); render(); return; }
     var before = picked;
     picked = null;
     picking++;
@@ -522,37 +565,55 @@ button.danger { color: var(--danger) }
     resize();
   });
   function disarm() { armed = null; clearTimeout(armTimer); $('del').textContent = t('del'); }
-  // "Delete" needs two taps: the first says what will go, the second does it
+  function disarmTree() { armedTree = false; clearTimeout(armTreeTimer); $('delTreeBtn').textContent = t('delTree'); }
+  var targets = function () { return sel.length ? sel.slice() : (picked && picked !== ROOT ? [picked] : []); };   // boxes "Delete" acts on
+  // "Delete" needs two taps: the first asks, the second does it
   $('del').addEventListener('click', function () {
-    var id = picked;
-    if (!tree || !id || id === ROOT) return;
-    if (armed !== id) {
-      armed = id;
+    var ids = targets(), key = ids.join(',');
+    if (!tree || !ids.length) return;
+    if (armed !== key) {
+      armed = key;
       $('del').textContent = t('confirm1');
       clearTimeout(armTimer);
       armTimer = setTimeout(disarm, ARM_MS);
       return;
     }
     disarm();
-    deleteBox(id);
+    deleteBoxes(ids);
   });
-  function deleteBox(id) {
-    var tapped = picked;
-    callTool('delete_box', { tree: name, box: id }).then(function () {
-      if (tapped === id) { picked = null; tellModel(null); }
+  // Deletes the boxes one after the other; "Undo" puts them back in the opposite order, so every box finds its parent again
+  function deleteBoxes(ids) {
+    var done = [], tapped = picked;
+    var next = function (i) {
+      if (i === ids.length) return Promise.resolve();
+      return callTool('delete_box', { tree: name, box: ids[i] }).then(function () { done.push(ids[i]); return next(i + 1); });
+    };
+    next(0).then(function () {
+      sel = [];
+      if (done.indexOf(tapped) >= 0) { picked = null; tellModel(null); }
       showError('');
-      toast(t('deleted1') + ' ' + t('kept'), function () { restoreBox(id); });
+      toast(t(done.length > 1 ? 'deletedN' : 'deleted1') + ' ' + t('kept'), function () {
+        done.slice().reverse().reduce(function (p, id) { return p.then(function () { return restoreBox(id); }); }, Promise.resolve());
+      });
       refresh(true);
-    }, function (e) { showError(t('delFail', { e: e.message })); });
+    }, function (e) {
+      sel = [];
+      showError(t('delFail', { e: e.message }));
+      refresh(true);
+    });
   }
   function restoreBox(id) {
     return callTool('restore_box', { tree: name, box: id }).then(function () { showError(''); refresh(true); },
       function (e) { showError(t('restoreFail', { e: e.message })); });
   }
+  function eraseBox(id) {                       // for good: nothing to undo
+    return callTool('erase_box', { tree: name, box: id }).then(function () { showError(''); toast(t('erased')); loadTrash(); },
+      function (e) { showError(t('delFail', { e: e.message })); });
+  }
   function restoreTree(treeName) {              // the tree is opened again in the drawing
     return callTool('restore_tree', { tree: treeName }).then(function () {
       showError('');
-      name = treeName; tree = null; picked = null; trashOpen = false; $('trash').hidden = true;
+      name = treeName; tree = null; picked = null; sel = []; trashOpen = false; $('trash').hidden = true;
       refresh(true);
     }, function (e) { showError(t('restoreFail', { e: e.message })); });
   }
@@ -561,7 +622,7 @@ button.danger { color: var(--danger) }
     callTool('delete_tree', { tree: was }).then(function () {
       showError('');
       stopPolling();
-      tree = null; picked = null; trashOpen = false; $('trash').hidden = true; $('banner').hidden = true;
+      tree = null; picked = null; sel = []; trashOpen = false; $('trash').hidden = true; $('banner').hidden = true; $('delTreeBtn').hidden = true;
       $('thread').textContent = ''; $('count').textContent = '';
       $('map').textContent = '';
       $('map').appendChild(html('p', 'gone', t('treeInTrash')));
@@ -572,13 +633,28 @@ button.danger { color: var(--danger) }
     var d = Math.floor((Date.now() - Date.parse(iso)) / 86400000);
     return d < 1 ? t('today') : t('days', { n: d });
   }
-  function trashRow(parent, text, action) {
+  function trashRow(parent, text, action, erase) {   // erase (optional): deletes the box for good, after two taps
     var row = html('div', 'row');
     row.appendChild(html('span', '', text));
     var b = html('button', '', t('restore'));
     b.type = 'button';
     b.addEventListener('click', action);
     row.appendChild(b);
+    if (erase) {
+      var x = html('button', 'danger', t('erase')), armedErase = false, xTimer = null;
+      x.type = 'button';
+      x.addEventListener('click', function () {
+        if (!armedErase) {
+          armedErase = true;
+          x.textContent = t('eraseConfirm');
+          xTimer = setTimeout(function () { armedErase = false; x.textContent = t('erase'); }, ARM_MS);
+          return;
+        }
+        clearTimeout(xTimer);
+        erase();
+      });
+      row.appendChild(x);
+    }
     parent.appendChild(row);
   }
   function loadTrash() {
@@ -595,7 +671,7 @@ button.danger { color: var(--danger) }
     if (!data.boxes.length) box.appendChild(html('p', 'none', t('none')));
     data.boxes.forEach(function (b) {
       trashRow(box, (b.ico ? b.ico + ' ' : '') + (b.kw || b.box) + (b.count > 1 ? ' +' + (b.count - 1) : '') + ' · ' + ago(b.at),
-        function () { restoreBox(b.box).then(loadTrash); });
+        function () { restoreBox(b.box).then(loadTrash); }, function () { eraseBox(b.box); });
     });
     box.appendChild(html('h2', '', t('trashTrees')));
     if (!data.trees.length) box.appendChild(html('p', 'none', t('none')));
@@ -603,26 +679,40 @@ button.danger { color: var(--danger) }
       trashRow(box, x.name + ' · ' + ago(x.at), function () { restoreTree(x.name); });
     });
     var foot = html('div', 'foot');
-    var del = html('button', 'danger', t('delTree'));
-    del.type = 'button';
-    del.addEventListener('click', function () {   // two taps here too
-      if (!armedTree) {
-        armedTree = true;
-        del.textContent = t('delTreeConfirm');
-        setTimeout(function () { armedTree = false; del.textContent = t('delTree'); }, ARM_MS);
-        return;
-      }
-      armedTree = false;
-      deleteTree();
-    });
     var close = html('button', '', t('close'));
     close.type = 'button';
     close.addEventListener('click', function () { trashOpen = false; box.hidden = true; resize(); });
-    if (tree) foot.appendChild(del);              // nothing to delete when the tree is already in the trash
     foot.appendChild(close);
     box.appendChild(foot);
     resize();
   }
+  $('delTreeBtn').addEventListener('click', function () {   // two taps; the tree goes to the trash for 30 days
+    if (!tree) return;
+    if (!armedTree) {
+      armedTree = true;
+      $('delTreeBtn').textContent = t('delTreeConfirm');
+      clearTimeout(armTreeTimer);
+      armTreeTimer = setTimeout(disarmTree, ARM_MS);
+      return;
+    }
+    disarmTree();
+    deleteTree();
+  });
+  // The help window about selecting several boxes: shown the first time the tree is open on the side panel or full screen
+  function maybeHelp() {
+    if (helpShown || document.body.className !== 'full') return;
+    var hidden = false;
+    try { hidden = localStorage.getItem(HELP_KEY) === '1'; } catch (e) {}
+    helpShown = true;
+    if (hidden) return;
+    $('helpDont').checked = false;
+    $('help').hidden = false;
+    $('helpOk').focus();
+  }
+  $('helpOk').addEventListener('click', function () {
+    if ($('helpDont').checked) { try { localStorage.setItem(HELP_KEY, '1'); } catch (e) {} }
+    $('help').hidden = true;
+  });
   $('trashBtn').addEventListener('click', function () {
     trashOpen = !trashOpen;
     if (trashOpen) loadTrash(); else { $('trash').hidden = true; resize(); }
@@ -689,13 +779,13 @@ button.danger { color: var(--danger) }
     });
     tree.nodes.forEach(function (n) {
       if (!pos[n.id]) return;
-      var g = el('g', { 'class': 'box' + (n.id === ROOT ? ' root' : '') + (n.id === picked ? ' picked' : on[n.id] ? ' on' : ''),
+      var g = el('g', { 'class': 'box' + (n.id === ROOT ? ' root' : '') + (n.id === picked ? ' picked' : on[n.id] ? ' on' : '') + (sel.indexOf(n.id) >= 0 ? ' sel' : ''),
         transform: 'translate(' + pos[n.id].x + ',' + pos[n.id].y + ')', 'data-id': n.id, tabindex: 0, role: 'button',
         'aria-label': (n.kw || '') + (n.id === picked ? t('ariaNext') : '') });
       if (n.id === picked) g.appendChild(el('rect', { 'class': 'halo', x: -W / 2, y: -H / 2, width: W, height: H, rx: H / 2 }));
       g.appendChild(el('rect', { 'class': 'body', x: -W / 2, y: -H / 2, width: W, height: H, rx: H / 2 }));
       g.appendChild(el('text', { 'text-anchor': 'middle', dy: '0.35em' }, shorten(label(n), KEYWORD_LENGTH)));
-      g.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(n.id); } });
+      g.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (e.ctrlKey || e.metaKey || sel.length) toggleSel(n.id); else pick(n.id); } });
       layer.appendChild(g);
     });
     if (picked && pos[picked]) {                // the flag, drawn last so nothing covers it
@@ -717,19 +807,23 @@ button.danger { color: var(--danger) }
     renderThread();
     applyView();
     syncMapSize();
+    maybeHelp();
   }
   function renderBanner() {
     var b = $('banner'), text = b.querySelector('.text'), n = picked && byId(picked);
     b.hidden = false;
-    b.className = n ? 'picked' : 'auto';
+    var full = document.body.className === 'full';
+    b.className = n || sel.length ? 'picked' : 'auto';
     text.textContent = '';
-    if (n) {
+    if (sel.length) text.textContent = t('selCount', { n: sel.length });
+    else if (n) {
       text.appendChild(document.createTextNode('📍 ' + t('nextHere')));
       text.appendChild(html('span', 'where', n.id === ROOT ? label(n) + ' ' + t('newBranch') : label(n)));
     } else text.textContent = t('auto');
-    $('cancel').hidden = !n;
-    $('del').hidden = !(n && n.id !== ROOT && document.body.className === 'full');
-    if (armed && armed !== picked) disarm();
+    $('cancel').hidden = !(n || sel.length);
+    $('del').hidden = !(full && targets().length);
+    $('delTreeBtn').hidden = !(full && tree);
+    if (armed && armed !== targets().join(',')) disarm();
   }
 
   // Thread: on the side panel or full screen, the path from the start to the current box;
@@ -812,7 +906,13 @@ button.danger { color: var(--danger) }
     var g = e.target.closest && e.target.closest('[data-id]');
     pointers[e.pointerId] = local(e);
     var ids = Object.keys(pointers);
-    if (ids.length === 1) start = { p: local(e), id: g ? g.getAttribute('data-id') : null, moved: false };
+    if (ids.length === 1) {
+      start = { p: local(e), id: g ? g.getAttribute('data-id') : null, moved: false, ctrl: e.ctrlKey || e.metaKey, long: false };
+      clearTimeout(longTimer);
+      longTimer = setTimeout(function () {      // a long press selects the box (phone)
+        if (start && !start.moved && start.id && document.body.className === 'full') { start.long = true; toggleSel(start.id); }
+      }, LONG_MS);
+    }
     if (ids.length === 2) { pinch = { d: dist(pointers[ids[0]], pointers[ids[1]]) }; if (start) start.moved = true; }
     if (document.body.className === 'full') $('map').setPointerCapture(e.pointerId);
   });
@@ -821,7 +921,7 @@ button.danger { color: var(--danger) }
     if (!before) return;
     var after = local(e), ids = Object.keys(pointers);
     pointers[e.pointerId] = after;
-    if (start && dist(after, start.p) > TAP) start.moved = true;
+    if (start && dist(after, start.p) > TAP) { start.moved = true; clearTimeout(longTimer); }
     if (document.body.className !== 'full') return;
     if (ids.length === 1) { view.x += after.x - before.x; view.y += after.y - before.y; }
     else if (ids.length === 2 && pinch) {
@@ -836,7 +936,11 @@ button.danger { color: var(--danger) }
     delete pointers[e.pointerId];
     if (Object.keys(pointers).length < 2) pinch = null;
     if (!Object.keys(pointers).length) {
-      if (start && !start.moved && start.id) pick(start.id);
+      clearTimeout(longTimer);
+      if (start && !start.moved && start.id && !start.long) {
+        var full = document.body.className === 'full';
+        if (full && (start.ctrl || sel.length)) toggleSel(start.id); else pick(start.id);   // Ctrl + click, or a selection under way
+      }
       start = null;
     }
   }
@@ -860,7 +964,7 @@ button.danger { color: var(--danger) }
   // ---------- Start ----------
   chosen = storedLang();
   applyLang();
-  request('ui/initialize', { appInfo: { name: 'Ramifai tree', version: '0.6.0' },
+  request('ui/initialize', { appInfo: { name: 'Ramifai tree', version: '0.6.1' },
     appCapabilities: { availableDisplayModes: ['inline', 'fullscreen'] }, protocolVersion: PROTOCOL })
     .then(function (r) {
       ready = true;
