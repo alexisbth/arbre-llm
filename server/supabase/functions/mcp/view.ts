@@ -14,6 +14,8 @@
 // trash; "Trash" lists what can be restored (boxes of this tree, deleted trees) and deletes the whole tree. Every
 // deletion shows an "Undo". Things stay 30 days in the trash. Only the user can do this: the assistant has no such tool.
 // Colours, font and radii come from the assistant's style variables, so the page looks like the chat around it.
+// Language: 13 languages (see STR), chosen with the selector in the header, else the language the assistant reports, else the
+// browser's, else English; Arabic and Urdu are written right to left (the tree itself stays left to right).
 // Messages: JSON-RPC 2.0 through window.postMessage. One self-contained file, text inserted with textContent.
 export const VIEW_HTML = String.raw`<!DOCTYPE html>
 <html lang="en">
@@ -65,6 +67,9 @@ button:focus-visible, .box:focus-visible { outline: 2px solid var(--color-ring-p
 #map { position: relative; margin: 8px 0; border-radius: var(--radius); background: var(--bg2); overflow: hidden }
 .full #map { flex: 1 1 auto; min-height: 120px; touch-action: none; cursor: grab }
 svg { display: block; width: 100%; height: 100% }
+#map { direction: ltr }   /* the tree is drawn left to right in every language */
+select { min-height: 44px; max-width: 9em; padding: 0 8px; border: var(--border-width-regular, 1px) solid var(--line); border-radius: var(--border-radius-full, 9999px);
+  background: var(--bg); color: var(--ink); font: inherit; font-size: var(--font-text-sm-size, 14px); cursor: pointer }
 .link { fill: none; stroke: var(--line); stroke-width: 3; stroke-linecap: round }
 .link.on { stroke: var(--ink); stroke-width: 4 }
 .arrow { fill: var(--line) } .arrow-on { fill: var(--ink) }
@@ -111,6 +116,7 @@ button.danger { color: var(--danger) }
 <div id="app">
   <header>
     <div class="titles"><h1 id="title">Ramifai</h1><p id="count"></p></div>
+    <select id="lang" aria-label="Language"></select>
     <button id="trashBtn" type="button" hidden>Trash</button>
     <button id="fit" type="button" hidden>Fit</button>
   </header>
@@ -139,6 +145,233 @@ button.danger { color: var(--danger) }
   var timer = null, lastChange = 0, polling = false, picking = 0;   // picking: taps not saved yet
   var undoAction = null, toastTimer = null, armed = null, armTimer = null, trashOpen = false, armedTree = false;
   var $ = function (id) { return document.getElementById(id); };
+
+  // ---------- Language ----------
+  // Every text of the page, in 13 languages. A text is a string, or an object of plural forms (one, two, few, many, other)
+  // chosen with Intl.PluralRules; {n}, {e}, {t} are filled in. A missing text falls back to English.
+  var LANGS = [['en', 'English'], ['zh', '中文'], ['hi', 'हिन्दी'], ['es', 'Español'], ['ar', 'العربية'], ['fr', 'Français'], ['bn', 'বাংলা'],
+    ['pt', 'Português'], ['id', 'Bahasa Indonesia'], ['ur', 'اردو'], ['ru', 'Русский'], ['de', 'Deutsch'], ['ja', '日本語']];
+  var RTL = { ar: true, ur: true };            // written right to left (the drawing of the tree itself stays left to right)
+  var STORE_KEY = 'ramifai-lang';
+  var STR = {
+    en: { trash: 'Trash', fit: 'Fit', del: 'Delete', cancel: 'Cancel', undo: 'Undo', expand: 'Open the tree', restore: 'Restore', close: 'Close', langLabel: 'Language',
+      count: { one: '{n} box', other: '{n} boxes' },
+      loadFail: 'The tree could not be loaded.', refreshFail: 'Could not refresh the tree: {e}', pickFail: 'Could not mark the box: {e}',
+      cancelFail: 'Could not cancel: {e}', delFail: 'Could not delete: {e}', restoreFail: 'Could not restore: {e}',
+      delTreeFail: 'Could not delete the tree: {e}', trashFail: 'Could not read the trash: {e}',
+      confirm1: 'Delete? Tap again', confirm: { other: 'Delete {n} boxes? Tap again' },
+      deleted1: 'Box deleted.', deleted: { other: '{n} boxes deleted.' }, kept: 'Kept 30 days in the trash.',
+      treeDeleted: 'Tree deleted.', treeInTrash: 'This tree is in the trash.',
+      trashBoxes: 'Boxes deleted from this tree (kept 30 days)', none: 'None.', trashTrees: 'Deleted trees',
+      delTree: 'Delete this tree', delTreeConfirm: 'Delete the whole tree? Tap again',
+      today: 'today', days: { one: '{n} day ago', other: '{n} days ago' },
+      ariaTree: 'Tree {t}', nextHere: 'Next question here', ariaNext: ', next question here', newBranch: '(new branch from the start)',
+      auto: 'Auto: the assistant picks where each question goes. Tap a box to choose.' },
+    fr: { trash: 'Corbeille', fit: 'Ajuster', del: 'Supprimer', cancel: 'Annuler', undo: 'Annuler la suppression', expand: "Ouvrir l'arbre", restore: 'Restaurer', close: 'Fermer', langLabel: 'Langue',
+      count: { one: '{n} boîte', other: '{n} boîtes' },
+      loadFail: "Impossible de charger l'arbre.", refreshFail: "Impossible d'actualiser l'arbre : {e}", pickFail: 'Impossible de marquer la boîte : {e}',
+      cancelFail: "Impossible d'annuler : {e}", delFail: 'Impossible de supprimer : {e}', restoreFail: 'Impossible de restaurer : {e}',
+      delTreeFail: "Impossible de supprimer l'arbre : {e}", trashFail: 'Impossible de lire la corbeille : {e}',
+      confirm1: 'Supprimer ? Touchez à nouveau', confirm: { other: 'Supprimer {n} boîtes ? Touchez à nouveau' },
+      deleted1: 'Boîte supprimée.', deleted: { other: '{n} boîtes supprimées.' }, kept: 'Conservé 30 jours dans la corbeille.',
+      treeDeleted: 'Arbre supprimé.', treeInTrash: 'Cet arbre est dans la corbeille.',
+      trashBoxes: 'Boîtes supprimées de cet arbre (conservées 30 jours)', none: 'Rien.', trashTrees: 'Arbres supprimés',
+      delTree: 'Supprimer cet arbre', delTreeConfirm: "Supprimer tout l'arbre ? Touchez à nouveau",
+      today: "aujourd'hui", days: { one: 'il y a {n} jour', other: 'il y a {n} jours' },
+      ariaTree: 'Arbre {t}', nextHere: 'Prochaine question ici', ariaNext: ', prochaine question ici', newBranch: '(nouvelle branche depuis le début)',
+      auto: "Auto : l'assistant choisit où va chaque question. Touchez une boîte pour choisir." },
+    es: { trash: 'Papelera', fit: 'Ajustar', del: 'Eliminar', cancel: 'Cancelar', undo: 'Deshacer', expand: 'Abrir el árbol', restore: 'Restaurar', close: 'Cerrar', langLabel: 'Idioma',
+      count: { one: '{n} caja', other: '{n} cajas' },
+      loadFail: 'No se pudo cargar el árbol.', refreshFail: 'No se pudo actualizar el árbol: {e}', pickFail: 'No se pudo marcar la caja: {e}',
+      cancelFail: 'No se pudo cancelar: {e}', delFail: 'No se pudo eliminar: {e}', restoreFail: 'No se pudo restaurar: {e}',
+      delTreeFail: 'No se pudo eliminar el árbol: {e}', trashFail: 'No se pudo leer la papelera: {e}',
+      confirm1: '¿Eliminar? Toca de nuevo', confirm: { other: '¿Eliminar {n} cajas? Toca de nuevo' },
+      deleted1: 'Caja eliminada.', deleted: { other: '{n} cajas eliminadas.' }, kept: 'Se conserva 30 días en la papelera.',
+      treeDeleted: 'Árbol eliminado.', treeInTrash: 'Este árbol está en la papelera.',
+      trashBoxes: 'Cajas eliminadas de este árbol (se conservan 30 días)', none: 'Nada.', trashTrees: 'Árboles eliminados',
+      delTree: 'Eliminar este árbol', delTreeConfirm: '¿Eliminar todo el árbol? Toca de nuevo',
+      today: 'hoy', days: { one: 'hace {n} día', other: 'hace {n} días' },
+      ariaTree: 'Árbol {t}', nextHere: 'Próxima pregunta aquí', ariaNext: ', próxima pregunta aquí', newBranch: '(nueva rama desde el inicio)',
+      auto: 'Auto: el asistente elige dónde va cada pregunta. Toca una caja para elegir.' },
+    pt: { trash: 'Lixeira', fit: 'Ajustar', del: 'Excluir', cancel: 'Cancelar', undo: 'Desfazer', expand: 'Abrir a árvore', restore: 'Restaurar', close: 'Fechar', langLabel: 'Idioma',
+      count: { one: '{n} caixa', other: '{n} caixas' },
+      loadFail: 'Não foi possível carregar a árvore.', refreshFail: 'Não foi possível atualizar a árvore: {e}', pickFail: 'Não foi possível marcar a caixa: {e}',
+      cancelFail: 'Não foi possível cancelar: {e}', delFail: 'Não foi possível excluir: {e}', restoreFail: 'Não foi possível restaurar: {e}',
+      delTreeFail: 'Não foi possível excluir a árvore: {e}', trashFail: 'Não foi possível ler a lixeira: {e}',
+      confirm1: 'Excluir? Toque novamente', confirm: { other: 'Excluir {n} caixas? Toque novamente' },
+      deleted1: 'Caixa excluída.', deleted: { other: '{n} caixas excluídas.' }, kept: 'Mantido por 30 dias na lixeira.',
+      treeDeleted: 'Árvore excluída.', treeInTrash: 'Esta árvore está na lixeira.',
+      trashBoxes: 'Caixas excluídas desta árvore (mantidas por 30 dias)', none: 'Nada.', trashTrees: 'Árvores excluídas',
+      delTree: 'Excluir esta árvore', delTreeConfirm: 'Excluir a árvore inteira? Toque novamente',
+      today: 'hoje', days: { one: 'há {n} dia', other: 'há {n} dias' },
+      ariaTree: 'Árvore {t}', nextHere: 'Próxima pergunta aqui', ariaNext: ', próxima pergunta aqui', newBranch: '(nova ramificação desde o início)',
+      auto: 'Auto: o assistente escolhe onde vai cada pergunta. Toque em uma caixa para escolher.' },
+    de: { trash: 'Papierkorb', fit: 'Anpassen', del: 'Löschen', cancel: 'Abbrechen', undo: 'Rückgängig', expand: 'Baum öffnen', restore: 'Wiederherstellen', close: 'Schließen', langLabel: 'Sprache',
+      count: { one: '{n} Feld', other: '{n} Felder' },
+      loadFail: 'Der Baum konnte nicht geladen werden.', refreshFail: 'Der Baum konnte nicht aktualisiert werden: {e}', pickFail: 'Das Feld konnte nicht markiert werden: {e}',
+      cancelFail: 'Abbrechen nicht möglich: {e}', delFail: 'Löschen nicht möglich: {e}', restoreFail: 'Wiederherstellen nicht möglich: {e}',
+      delTreeFail: 'Der Baum konnte nicht gelöscht werden: {e}', trashFail: 'Der Papierkorb konnte nicht gelesen werden: {e}',
+      confirm1: 'Löschen? Nochmal tippen', confirm: { other: '{n} Felder löschen? Nochmal tippen' },
+      deleted1: 'Feld gelöscht.', deleted: { other: '{n} Felder gelöscht.' }, kept: '30 Tage im Papierkorb aufbewahrt.',
+      treeDeleted: 'Baum gelöscht.', treeInTrash: 'Dieser Baum liegt im Papierkorb.',
+      trashBoxes: 'Aus diesem Baum gelöschte Felder (30 Tage aufbewahrt)', none: 'Keine.', trashTrees: 'Gelöschte Bäume',
+      delTree: 'Diesen Baum löschen', delTreeConfirm: 'Ganzen Baum löschen? Nochmal tippen',
+      today: 'heute', days: { one: 'vor {n} Tag', other: 'vor {n} Tagen' },
+      ariaTree: 'Baum {t}', nextHere: 'Nächste Frage hier', ariaNext: ', nächste Frage hier', newBranch: '(neuer Zweig ab dem Anfang)',
+      auto: 'Auto: Der Assistent wählt, wohin jede Frage kommt. Tippe auf ein Feld, um zu wählen.' },
+    ru: { trash: 'Корзина', fit: 'По размеру', del: 'Удалить', cancel: 'Отмена', undo: 'Отменить', expand: 'Открыть дерево', restore: 'Восстановить', close: 'Закрыть', langLabel: 'Язык',
+      count: { one: '{n} ячейка', few: '{n} ячейки', many: '{n} ячеек', other: '{n} ячейки' },
+      loadFail: 'Не удалось загрузить дерево.', refreshFail: 'Не удалось обновить дерево: {e}', pickFail: 'Не удалось отметить ячейку: {e}',
+      cancelFail: 'Не удалось отменить: {e}', delFail: 'Не удалось удалить: {e}', restoreFail: 'Не удалось восстановить: {e}',
+      delTreeFail: 'Не удалось удалить дерево: {e}', trashFail: 'Не удалось прочитать корзину: {e}',
+      confirm1: 'Удалить? Нажмите ещё раз',
+      confirm: { one: 'Удалить {n} ячейку? Нажмите ещё раз', few: 'Удалить {n} ячейки? Нажмите ещё раз', many: 'Удалить {n} ячеек? Нажмите ещё раз', other: 'Удалить {n} ячейки? Нажмите ещё раз' },
+      deleted1: 'Ячейка удалена.',
+      deleted: { one: '{n} ячейка удалена.', few: '{n} ячейки удалены.', many: '{n} ячеек удалено.', other: '{n} ячейки удалены.' },
+      kept: 'Хранится 30 дней в корзине.',
+      treeDeleted: 'Дерево удалено.', treeInTrash: 'Это дерево в корзине.',
+      trashBoxes: 'Ячейки, удалённые из этого дерева (хранятся 30 дней)', none: 'Пусто.', trashTrees: 'Удалённые деревья',
+      delTree: 'Удалить это дерево', delTreeConfirm: 'Удалить всё дерево? Нажмите ещё раз',
+      today: 'сегодня', days: { one: '{n} день назад', few: '{n} дня назад', many: '{n} дней назад', other: '{n} дня назад' },
+      ariaTree: 'Дерево {t}', nextHere: 'Следующий вопрос здесь', ariaNext: ', следующий вопрос здесь', newBranch: '(новая ветка от начала)',
+      auto: 'Авто: ассистент сам выбирает, куда пойдёт каждый вопрос. Нажмите на ячейку, чтобы выбрать.' },
+    id: { trash: 'Tempat sampah', fit: 'Pas', del: 'Hapus', cancel: 'Batal', undo: 'Urungkan', expand: 'Buka pohon', restore: 'Pulihkan', close: 'Tutup', langLabel: 'Bahasa',
+      count: { other: '{n} kotak' },
+      loadFail: 'Pohon tidak dapat dimuat.', refreshFail: 'Tidak dapat memperbarui pohon: {e}', pickFail: 'Tidak dapat menandai kotak: {e}',
+      cancelFail: 'Tidak dapat membatalkan: {e}', delFail: 'Tidak dapat menghapus: {e}', restoreFail: 'Tidak dapat memulihkan: {e}',
+      delTreeFail: 'Tidak dapat menghapus pohon: {e}', trashFail: 'Tidak dapat membaca tempat sampah: {e}',
+      confirm1: 'Hapus? Ketuk lagi', confirm: { other: 'Hapus {n} kotak? Ketuk lagi' },
+      deleted1: 'Kotak dihapus.', deleted: { other: '{n} kotak dihapus.' }, kept: 'Disimpan 30 hari di tempat sampah.',
+      treeDeleted: 'Pohon dihapus.', treeInTrash: 'Pohon ini ada di tempat sampah.',
+      trashBoxes: 'Kotak yang dihapus dari pohon ini (disimpan 30 hari)', none: 'Kosong.', trashTrees: 'Pohon yang dihapus',
+      delTree: 'Hapus pohon ini', delTreeConfirm: 'Hapus seluruh pohon? Ketuk lagi',
+      today: 'hari ini', days: { other: '{n} hari lalu' },
+      ariaTree: 'Pohon {t}', nextHere: 'Pertanyaan berikutnya di sini', ariaNext: ', pertanyaan berikutnya di sini', newBranch: '(cabang baru dari awal)',
+      auto: 'Otomatis: asisten memilih ke mana setiap pertanyaan masuk. Ketuk sebuah kotak untuk memilih.' },
+    zh: { trash: '回收站', fit: '适应', del: '删除', cancel: '取消', undo: '撤销', expand: '打开树', restore: '恢复', close: '关闭', langLabel: '语言',
+      count: { other: '{n} 个框' },
+      loadFail: '无法加载这棵树。', refreshFail: '无法刷新这棵树：{e}', pickFail: '无法标记该框：{e}',
+      cancelFail: '无法取消：{e}', delFail: '无法删除：{e}', restoreFail: '无法恢复：{e}',
+      delTreeFail: '无法删除这棵树：{e}', trashFail: '无法读取回收站：{e}',
+      confirm1: '删除？再点一次', confirm: { other: '删除 {n} 个框？再点一次' },
+      deleted1: '已删除该框。', deleted: { other: '已删除 {n} 个框。' }, kept: '在回收站中保留 30 天。',
+      treeDeleted: '已删除这棵树。', treeInTrash: '这棵树在回收站中。',
+      trashBoxes: '已从这棵树删除的框（保留 30 天）', none: '无。', trashTrees: '已删除的树',
+      delTree: '删除这棵树', delTreeConfirm: '删除整棵树？再点一次',
+      today: '今天', days: { other: '{n} 天前' },
+      ariaTree: '树 {t}', nextHere: '下一个问题放这里', ariaNext: '，下一个问题放这里', newBranch: '（从起点开始的新分支）',
+      auto: '自动：由助手决定每个问题放在哪里。点按一个框即可选择。' },
+    ja: { trash: 'ゴミ箱', fit: '全体表示', del: '削除', cancel: 'キャンセル', undo: '元に戻す', expand: 'ツリーを開く', restore: '復元', close: '閉じる', langLabel: '言語',
+      count: { other: '{n} 個のボックス' },
+      loadFail: 'ツリーを読み込めませんでした。', refreshFail: 'ツリーを更新できませんでした：{e}', pickFail: 'ボックスに印を付けられませんでした：{e}',
+      cancelFail: 'キャンセルできませんでした：{e}', delFail: '削除できませんでした：{e}', restoreFail: '復元できませんでした：{e}',
+      delTreeFail: 'ツリーを削除できませんでした：{e}', trashFail: 'ゴミ箱を読み込めませんでした：{e}',
+      confirm1: '削除しますか？もう一度タップ', confirm: { other: '{n} 個のボックスを削除しますか？もう一度タップ' },
+      deleted1: 'ボックスを削除しました。', deleted: { other: '{n} 個のボックスを削除しました。' }, kept: 'ゴミ箱に30日間保管されます。',
+      treeDeleted: 'ツリーを削除しました。', treeInTrash: 'このツリーはゴミ箱にあります。',
+      trashBoxes: 'このツリーから削除されたボックス（30日間保管）', none: 'なし。', trashTrees: '削除されたツリー',
+      delTree: 'このツリーを削除', delTreeConfirm: 'ツリー全体を削除しますか？もう一度タップ',
+      today: '今日', days: { other: '{n} 日前' },
+      ariaTree: 'ツリー {t}', nextHere: '次の質問はここ', ariaNext: '、次の質問はここ', newBranch: '（最初からの新しい枝）',
+      auto: '自動：アシスタントが各質問の置き場所を選びます。ボックスをタップして選択できます。' },
+    hi: { trash: 'ट्रैश', fit: 'फ़िट करें', del: 'हटाएँ', cancel: 'रद्द करें', undo: 'पूर्ववत करें', expand: 'पेड़ खोलें', restore: 'पुनः स्थापित करें', close: 'बंद करें', langLabel: 'भाषा',
+      count: { other: '{n} बॉक्स' },
+      loadFail: 'पेड़ लोड नहीं हो सका।', refreshFail: 'पेड़ रीफ़्रेश नहीं हो सका: {e}', pickFail: 'बॉक्स पर निशान नहीं लग सका: {e}',
+      cancelFail: 'रद्द नहीं हो सका: {e}', delFail: 'हटाया नहीं जा सका: {e}', restoreFail: 'पुनः स्थापित नहीं हो सका: {e}',
+      delTreeFail: 'पेड़ हटाया नहीं जा सका: {e}', trashFail: 'ट्रैश पढ़ा नहीं जा सका: {e}',
+      confirm1: 'हटाएँ? फिर से टैप करें', confirm: { other: '{n} बॉक्स हटाएँ? फिर से टैप करें' },
+      deleted1: 'बॉक्स हटा दिया गया।', deleted: { other: '{n} बॉक्स हटा दिए गए।' }, kept: 'ट्रैश में 30 दिन तक रखा जाएगा।',
+      treeDeleted: 'पेड़ हटा दिया गया।', treeInTrash: 'यह पेड़ ट्रैश में है।',
+      trashBoxes: 'इस पेड़ से हटाए गए बॉक्स (30 दिन तक रखे जाते हैं)', none: 'कोई नहीं।', trashTrees: 'हटाए गए पेड़',
+      delTree: 'इस पेड़ को हटाएँ', delTreeConfirm: 'पूरा पेड़ हटाएँ? फिर से टैप करें',
+      today: 'आज', days: { other: '{n} दिन पहले' },
+      ariaTree: 'पेड़ {t}', nextHere: 'अगला प्रश्न यहाँ', ariaNext: ', अगला प्रश्न यहाँ', newBranch: '(शुरुआत से नई शाखा)',
+      auto: 'ऑटो: सहायक तय करता है कि हर प्रश्न कहाँ जाएगा। चुनने के लिए किसी बॉक्स पर टैप करें।' },
+    bn: { trash: 'ট্র্যাশ', fit: 'ফিট করুন', del: 'মুছুন', cancel: 'বাতিল', undo: 'পূর্বাবস্থায় ফেরান', expand: 'গাছ খুলুন', restore: 'পুনরুদ্ধার', close: 'বন্ধ করুন', langLabel: 'ভাষা',
+      count: { other: '{n}টি বক্স' },
+      loadFail: 'গাছটি লোড করা যায়নি।', refreshFail: 'গাছটি রিফ্রেশ করা যায়নি: {e}', pickFail: 'বক্সটি চিহ্নিত করা যায়নি: {e}',
+      cancelFail: 'বাতিল করা যায়নি: {e}', delFail: 'মোছা যায়নি: {e}', restoreFail: 'পুনরুদ্ধার করা যায়নি: {e}',
+      delTreeFail: 'গাছটি মোছা যায়নি: {e}', trashFail: 'ট্র্যাশ পড়া যায়নি: {e}',
+      confirm1: 'মুছবেন? আবার ট্যাপ করুন', confirm: { other: '{n}টি বক্স মুছবেন? আবার ট্যাপ করুন' },
+      deleted1: 'বক্সটি মুছে ফেলা হয়েছে।', deleted: { other: '{n}টি বক্স মুছে ফেলা হয়েছে।' }, kept: 'ট্র্যাশে 30 দিন রাখা হবে।',
+      treeDeleted: 'গাছটি মুছে ফেলা হয়েছে।', treeInTrash: 'এই গাছটি ট্র্যাশে আছে।',
+      trashBoxes: 'এই গাছ থেকে মোছা বক্স (30 দিন রাখা হয়)', none: 'কিছু নেই।', trashTrees: 'মোছা গাছ',
+      delTree: 'এই গাছটি মুছুন', delTreeConfirm: 'পুরো গাছ মুছবেন? আবার ট্যাপ করুন',
+      today: 'আজ', days: { other: '{n} দিন আগে' },
+      ariaTree: 'গাছ {t}', nextHere: 'পরের প্রশ্ন এখানে', ariaNext: ', পরের প্রশ্ন এখানে', newBranch: '(শুরু থেকে নতুন শাখা)',
+      auto: 'অটো: সহকারী ঠিক করে প্রতিটি প্রশ্ন কোথায় যাবে। বেছে নিতে একটি বক্সে ট্যাপ করুন।' },
+    ar: { trash: 'سلة المحذوفات', fit: 'ملاءمة', del: 'حذف', cancel: 'إلغاء', undo: 'تراجع', expand: 'فتح الشجرة', restore: 'استعادة', close: 'إغلاق', langLabel: 'اللغة',
+      count: { one: 'مربع واحد', two: 'مربعان', few: '{n} مربعات', many: '{n} مربعًا', other: '{n} مربع' },
+      loadFail: 'تعذّر تحميل الشجرة.', refreshFail: 'تعذّر تحديث الشجرة: {e}', pickFail: 'تعذّر تمييز المربع: {e}',
+      cancelFail: 'تعذّر الإلغاء: {e}', delFail: 'تعذّر الحذف: {e}', restoreFail: 'تعذّرت الاستعادة: {e}',
+      delTreeFail: 'تعذّر حذف الشجرة: {e}', trashFail: 'تعذّرت قراءة سلة المحذوفات: {e}',
+      confirm1: 'حذف؟ اضغط مرة أخرى',
+      confirm: { two: 'حذف المربعين؟ اضغط مرة أخرى', few: 'حذف {n} مربعات؟ اضغط مرة أخرى', many: 'حذف {n} مربعًا؟ اضغط مرة أخرى', other: 'حذف {n} مربع؟ اضغط مرة أخرى' },
+      deleted1: 'تم حذف المربع.',
+      deleted: { two: 'تم حذف مربعين.', few: 'تم حذف {n} مربعات.', many: 'تم حذف {n} مربعًا.', other: 'تم حذف {n} مربع.' },
+      kept: 'يُحفظ 30 يومًا في سلة المحذوفات.',
+      treeDeleted: 'تم حذف الشجرة.', treeInTrash: 'هذه الشجرة في سلة المحذوفات.',
+      trashBoxes: 'مربعات محذوفة من هذه الشجرة (تُحفظ 30 يومًا)', none: 'لا شيء.', trashTrees: 'أشجار محذوفة',
+      delTree: 'حذف هذه الشجرة', delTreeConfirm: 'حذف الشجرة كاملة؟ اضغط مرة أخرى',
+      today: 'اليوم', days: { one: 'منذ يوم واحد', two: 'منذ يومين', few: 'منذ {n} أيام', many: 'منذ {n} يومًا', other: 'منذ {n} يوم' },
+      ariaTree: 'الشجرة {t}', nextHere: 'السؤال التالي هنا', ariaNext: '، السؤال التالي هنا', newBranch: '(فرع جديد من البداية)',
+      auto: 'تلقائي: المساعد يختار مكان كل سؤال. اضغط على مربع للاختيار.' },
+    ur: { trash: 'ردی کی ٹوکری', fit: 'فٹ کریں', del: 'حذف کریں', cancel: 'منسوخ کریں', undo: 'واپس کریں', expand: 'درخت کھولیں', restore: 'بحال کریں', close: 'بند کریں', langLabel: 'زبان',
+      count: { one: '{n} خانہ', other: '{n} خانے' },
+      loadFail: 'درخت لوڈ نہیں ہو سکا۔', refreshFail: 'درخت ریفریش نہیں ہو سکا: {e}', pickFail: 'خانے پر نشان نہیں لگ سکا: {e}',
+      cancelFail: 'منسوخ نہیں ہو سکا: {e}', delFail: 'حذف نہیں ہو سکا: {e}', restoreFail: 'بحال نہیں ہو سکا: {e}',
+      delTreeFail: 'درخت حذف نہیں ہو سکا: {e}', trashFail: 'ردی کی ٹوکری نہیں پڑھی جا سکی: {e}',
+      confirm1: 'حذف کریں؟ دوبارہ ٹیپ کریں', confirm: { other: '{n} خانے حذف کریں؟ دوبارہ ٹیپ کریں' },
+      deleted1: 'خانہ حذف ہو گیا۔', deleted: { other: '{n} خانے حذف ہو گئے۔' }, kept: 'ردی کی ٹوکری میں 30 دن رکھا جائے گا۔',
+      treeDeleted: 'درخت حذف ہو گیا۔', treeInTrash: 'یہ درخت ردی کی ٹوکری میں ہے۔',
+      trashBoxes: 'اس درخت سے حذف کیے گئے خانے (30 دن رکھے جاتے ہیں)', none: 'کوئی نہیں۔', trashTrees: 'حذف شدہ درخت',
+      delTree: 'اس درخت کو حذف کریں', delTreeConfirm: 'پورا درخت حذف کریں؟ دوبارہ ٹیپ کریں',
+      today: 'آج', days: { other: '{n} دن پہلے' },
+      ariaTree: 'درخت {t}', nextHere: 'اگلا سوال یہاں', ariaNext: '، اگلا سوال یہاں', newBranch: '(شروع سے نئی شاخ)',
+      auto: 'خودکار: اسسٹنٹ طے کرتا ہے کہ ہر سوال کہاں جائے۔ منتخب کرنے کے لیے کسی خانے پر ٹیپ کریں۔' }
+  };
+  var lang = 'en', chosen = null;              // chosen: the language picked with the selector, if any
+  function knownLang(code) {                    // "fr-CA" -> "fr"; null when the page has no such language
+    var c = String(code || '').toLowerCase().split(/[-_]/)[0];
+    if (c === 'in') c = 'id';
+    for (var i = 0; i < LANGS.length; i++) if (LANGS[i][0] === c) return c;
+    return null;
+  }
+  function storedLang() { try { return knownLang(localStorage.getItem(STORE_KEY)); } catch (e) { return null; } }
+  // The selector's choice, else the language the assistant reports, else the browser's, else English
+  function chooseLang() {
+    var l = chosen || knownLang(context.locale);
+    var list = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language];
+    for (var i = 0; !l && i < list.length; i++) l = knownLang(list[i]);
+    return l || 'en';
+  }
+  function plural(n) { try { return new Intl.PluralRules(lang).select(n); } catch (e) { return n === 1 ? 'one' : 'other'; } }
+  function t(key, v) {                          // the text in the current language; {n}, {e}, {t} come from v
+    var d = (STR[lang] || {})[key];
+    if (d == null) d = STR.en[key];
+    if (d !== null && typeof d === 'object') { var c = plural(v && v.n); d = d[c] != null ? d[c] : d.other; }
+    return String(d).replace(/\{(\w+)\}/g, function (m, k) { return v && v[k] != null ? v[k] : m; });
+  }
+  var lastTrash = null;
+  function applyLang() {
+    lang = chooseLang();
+    var root = document.documentElement;
+    root.lang = lang;
+    root.dir = RTL[lang] ? 'rtl' : 'ltr';
+    $('trashBtn').textContent = t('trash'); $('fit').textContent = t('fit'); $('cancel').textContent = t('cancel');
+    $('undo').textContent = t('undo'); $('expand').textContent = t('expand');
+    $('lang').value = lang; $('lang').setAttribute('aria-label', t('langLabel'));
+    disarm();
+    if (tree) render();
+    if (trashOpen && lastTrash) renderTrash(lastTrash);
+    resize();
+  }
+  LANGS.forEach(function (l) { var o = document.createElement('option'); o.value = l[0]; o.textContent = l[1]; $('lang').appendChild(o); });
+  $('lang').addEventListener('change', function () {
+    chosen = knownLang($('lang').value);
+    try { localStorage.setItem(STORE_KEY, chosen); } catch (e) {}   // the storage may be unavailable: the choice then lasts until the page closes
+    applyLang();
+  });
 
   // ---------- Messages with the assistant ----------
   function send(m) { window.parent.postMessage(m, '*'); }
@@ -187,6 +420,7 @@ button.danger { color: var(--danger) }
     $('fit').hidden = !full;
     $('trashBtn').hidden = !full;
     if (!full) { trashOpen = false; $('trash').hidden = true; }
+    if (chooseLang() !== lang) applyLang();   // the assistant reports another language
     $('expand').hidden = full || !(context.availableDisplayModes || []).includes('fullscreen');
     if (tree) { render(); fit(); }
   }
@@ -226,8 +460,8 @@ button.danger { color: var(--danger) }
       startPolling();
     }, function (e) {
       polling = false;
-      if (first) { $('count').textContent = 'The tree could not be loaded.'; $('skeleton').hidden = true; resize(); }
-      else showError('Could not refresh the tree: ' + e.message);
+      if (first) { $('count').textContent = t('loadFail'); $('skeleton').hidden = true; resize(); }
+      else showError(t('refreshFail', { e: e.message }));
     });
   }
   function startPolling() { if (!timer) timer = setInterval(function () { if (document.visibilityState === 'visible') refresh(false); }, POLL_MS); }
@@ -247,7 +481,7 @@ button.danger { color: var(--danger) }
       picking--;
       picked = before;
       render();
-      showError('Could not mark the box: ' + e.message);
+      showError(t('pickFail', { e: e.message }));
     });
   }
   // Tells the assistant which box was tapped, when it accepts context from the page
@@ -269,7 +503,7 @@ button.danger { color: var(--danger) }
       picking--;
       picked = before;
       render();
-      showError('Could not cancel: ' + e.message);
+      showError(t('cancelFail', { e: e.message }));
     });
   });
 
@@ -291,7 +525,7 @@ button.danger { color: var(--danger) }
     if (undo) undo();
     resize();
   });
-  function disarm() { armed = null; clearTimeout(armTimer); $('del').textContent = 'Delete'; }
+  function disarm() { armed = null; clearTimeout(armTimer); $('del').textContent = t('del'); }
   function subtreeSize(id) { var n = 1; childrenOf(id).forEach(function (c) { n += subtreeSize(c.id); }); return n; }
   // "Delete" needs two taps: the first says what will go, the second does it
   $('del').addEventListener('click', function () {
@@ -300,7 +534,7 @@ button.danger { color: var(--danger) }
     if (armed !== id) {
       var n = subtreeSize(id);
       armed = id;
-      $('del').textContent = (n > 1 ? 'Delete ' + n + ' boxes? ' : 'Delete? ') + 'Tap again';
+      $('del').textContent = n > 1 ? t('confirm', { n: n }) : t('confirm1');
       clearTimeout(armTimer);
       armTimer = setTimeout(disarm, ARM_MS);
       return;
@@ -313,20 +547,20 @@ button.danger { color: var(--danger) }
     callTool('delete_box', { tree: name, box: id }).then(function (r) {
       if (tapped === id) { picked = null; tellModel(null); }
       showError('');
-      toast((r.removed > 1 ? r.removed + ' boxes' : 'Box') + ' deleted. Kept 30 days in the trash.', function () { restoreBox(id); });
+      toast((r.removed > 1 ? t('deleted', { n: r.removed }) : t('deleted1')) + ' ' + t('kept'), function () { restoreBox(id); });
       refresh(true);
-    }, function (e) { showError('Could not delete: ' + e.message); });
+    }, function (e) { showError(t('delFail', { e: e.message })); });
   }
   function restoreBox(id) {
     return callTool('restore_box', { tree: name, box: id }).then(function () { showError(''); refresh(true); },
-      function (e) { showError('Could not restore: ' + e.message); });
+      function (e) { showError(t('restoreFail', { e: e.message })); });
   }
   function restoreTree(treeName) {              // the tree is opened again in the drawing
     return callTool('restore_tree', { tree: treeName }).then(function () {
       showError('');
       name = treeName; tree = null; picked = null; trashOpen = false; $('trash').hidden = true;
       refresh(true);
-    }, function (e) { showError('Could not restore: ' + e.message); });
+    }, function (e) { showError(t('restoreFail', { e: e.message })); });
   }
   function deleteTree() {
     var was = name;
@@ -336,18 +570,18 @@ button.danger { color: var(--danger) }
       tree = null; picked = null; trashOpen = false; $('trash').hidden = true; $('banner').hidden = true;
       $('thread').textContent = ''; $('count').textContent = '';
       $('map').textContent = '';
-      $('map').appendChild(html('p', 'gone', 'This tree is in the trash.'));
-      toast('Tree deleted. Kept 30 days in the trash.', function () { restoreTree(was); });
-    }, function (e) { showError('Could not delete the tree: ' + e.message); });
+      $('map').appendChild(html('p', 'gone', t('treeInTrash')));
+      toast(t('treeDeleted') + ' ' + t('kept'), function () { restoreTree(was); });
+    }, function (e) { showError(t('delTreeFail', { e: e.message })); });
   }
   function ago(iso) {
     var d = Math.floor((Date.now() - Date.parse(iso)) / 86400000);
-    return d < 1 ? 'today' : d + (d === 1 ? ' day ago' : ' days ago');
+    return d < 1 ? t('today') : t('days', { n: d });
   }
   function trashRow(parent, text, action) {
     var row = html('div', 'row');
     row.appendChild(html('span', '', text));
-    var b = html('button', '', 'Restore');
+    var b = html('button', '', t('restore'));
     b.type = 'button';
     b.addEventListener('click', action);
     row.appendChild(b);
@@ -355,38 +589,39 @@ button.danger { color: var(--danger) }
   }
   function loadTrash() {
     if (!name) return;
-    callTool('get_trash', { tree: name }).then(renderTrash, function (e) { showError('Could not read the trash: ' + e.message); });
+    callTool('get_trash', { tree: name }).then(renderTrash, function (e) { showError(t('trashFail', { e: e.message })); });
   }
-  function renderTrash(t) {
+  function renderTrash(data) {
+    lastTrash = data;
     var box = $('trash');
     box.textContent = '';
     box.hidden = !trashOpen;
     if (!trashOpen) { resize(); return; }
-    box.appendChild(html('h2', '', 'Boxes deleted from this tree (kept 30 days)'));
-    if (!t.boxes.length) box.appendChild(html('p', 'none', 'None.'));
-    t.boxes.forEach(function (b) {
+    box.appendChild(html('h2', '', t('trashBoxes')));
+    if (!data.boxes.length) box.appendChild(html('p', 'none', t('none')));
+    data.boxes.forEach(function (b) {
       trashRow(box, (b.ico ? b.ico + ' ' : '') + (b.kw || b.box) + (b.count > 1 ? ' +' + (b.count - 1) : '') + ' · ' + ago(b.at),
         function () { restoreBox(b.box).then(loadTrash); });
     });
-    box.appendChild(html('h2', '', 'Deleted trees'));
-    if (!t.trees.length) box.appendChild(html('p', 'none', 'None.'));
-    t.trees.forEach(function (x) {
+    box.appendChild(html('h2', '', t('trashTrees')));
+    if (!data.trees.length) box.appendChild(html('p', 'none', t('none')));
+    data.trees.forEach(function (x) {
       trashRow(box, x.name + ' · ' + ago(x.at), function () { restoreTree(x.name); });
     });
     var foot = html('div', 'foot');
-    var del = html('button', 'danger', 'Delete this tree');
+    var del = html('button', 'danger', t('delTree'));
     del.type = 'button';
     del.addEventListener('click', function () {   // two taps here too
       if (!armedTree) {
         armedTree = true;
-        del.textContent = 'Delete the whole tree? Tap again';
-        setTimeout(function () { armedTree = false; del.textContent = 'Delete this tree'; }, ARM_MS);
+        del.textContent = t('delTreeConfirm');
+        setTimeout(function () { armedTree = false; del.textContent = t('delTree'); }, ARM_MS);
         return;
       }
       armedTree = false;
       deleteTree();
     });
-    var close = html('button', '', 'Close');
+    var close = html('button', '', t('close'));
     close.type = 'button';
     close.addEventListener('click', function () { trashOpen = false; box.hidden = true; resize(); });
     if (tree) foot.appendChild(del);              // nothing to delete when the tree is already in the trash
@@ -442,7 +677,7 @@ button.danger { color: var(--danger) }
     layout();
     var on = {};
     pathTo(current()).forEach(function (n) { on[n.id] = true; });
-    var svg = el('svg', { role: 'img', 'aria-label': 'Tree ' + (tree.title || '') });
+    var svg = el('svg', { role: 'img', 'aria-label': t('ariaTree', { t: tree.title || '' }) });
     var defs = el('defs', {});
     [['arrow', 'arrow', 12], ['arrow-on', 'arrow-on', 14]].forEach(function (m) {
       var mk = el('marker', { id: m[0], viewBox: '0 0 10 10', refX: 6, refY: 5, markerWidth: m[2], markerHeight: m[2], markerUnits: 'userSpaceOnUse', orient: 'auto' });
@@ -462,7 +697,7 @@ button.danger { color: var(--danger) }
       if (!pos[n.id]) return;
       var g = el('g', { 'class': 'box' + (n.id === ROOT ? ' root' : '') + (n.id === picked ? ' picked' : on[n.id] ? ' on' : ''),
         transform: 'translate(' + pos[n.id].x + ',' + pos[n.id].y + ')', 'data-id': n.id, tabindex: 0, role: 'button',
-        'aria-label': (n.kw || '') + (n.id === picked ? ', next question here' : '') });
+        'aria-label': (n.kw || '') + (n.id === picked ? t('ariaNext') : '') });
       if (n.id === picked) g.appendChild(el('rect', { 'class': 'halo', x: -W / 2, y: -H / 2, width: W, height: H, rx: H / 2 }));
       g.appendChild(el('rect', { 'class': 'body', x: -W / 2, y: -H / 2, width: W, height: H, rx: H / 2 }));
       g.appendChild(el('text', { 'text-anchor': 'middle', dy: '0.35em' }, shorten(label(n), KEYWORD_LENGTH)));
@@ -475,7 +710,7 @@ button.danger { color: var(--danger) }
       flag.appendChild(el('rect', { x: p.x - FLAG_W / 2, y: top, width: FLAG_W, height: FLAG_H, rx: FLAG_H / 2 }));
       flag.appendChild(el('path', { d: 'M' + (p.x - FLAG_TIP) + ',' + (top + FLAG_H) + ' L' + (p.x + FLAG_TIP) + ',' + (top + FLAG_H) +
         ' L' + p.x + ',' + (top + FLAG_H + FLAG_TIP) + ' z' }));
-      flag.appendChild(el('text', { x: p.x, y: top + FLAG_H / 2, 'text-anchor': 'middle', dy: '0.35em' }, 'Next question here'));
+      flag.appendChild(el('text', { x: p.x, y: top + FLAG_H / 2, 'text-anchor': 'middle', dy: '0.35em' }, t('nextHere')));
       layer.appendChild(flag);
     }
     svg.appendChild(layer);
@@ -483,7 +718,7 @@ button.danger { color: var(--danger) }
     $('map').appendChild(svg);
     $('title').textContent = tree.title || tree.name;
     var count = tree.nodes.length - 1;
-    $('count').textContent = count + (count === 1 ? ' box' : ' boxes');
+    $('count').textContent = t('count', { n: count });
     renderBanner();
     renderThread();
     applyView();
@@ -495,9 +730,9 @@ button.danger { color: var(--danger) }
     b.className = n ? 'picked' : 'auto';
     text.textContent = '';
     if (n) {
-      text.appendChild(document.createTextNode('📍 Next question here'));
-      text.appendChild(html('span', 'where', n.id === ROOT ? label(n) + ' (new branch from the start)' : label(n)));
-    } else text.textContent = 'Auto: Claude picks where each question goes. Tap a box to choose.';
+      text.appendChild(document.createTextNode('📍 ' + t('nextHere')));
+      text.appendChild(html('span', 'where', n.id === ROOT ? label(n) + ' ' + t('newBranch') : label(n)));
+    } else text.textContent = t('auto');
     $('cancel').hidden = !n;
     $('del').hidden = !(n && n.id !== ROOT && document.body.className === 'full');
     if (armed && armed !== picked) disarm();
@@ -629,6 +864,8 @@ button.danger { color: var(--danger) }
   window.addEventListener('resize', function () { if (tree) fit(); });
 
   // ---------- Start ----------
+  chosen = storedLang();
+  applyLang();
   request('ui/initialize', { appInfo: { name: 'Ramifai tree', version: '0.6.0' },
     appCapabilities: { availableDisplayModes: ['inline', 'fullscreen'] }, protocolVersion: PROTOCOL })
     .then(function (r) {
