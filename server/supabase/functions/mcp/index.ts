@@ -179,7 +179,7 @@ function buildServer(db: SupabaseClient): McpServer {
   }, reply(async ({ tree: name, known }: { tree: string; known?: string }) => {
     const row = await loadRow(name);
     if (known === row.updated_at) return { text: 'No change.', data: { name, changed: row.updated_at, unchanged: true } };
-    const nodes = row.data.nodes.map(({ id, parent, q, a, kw, sum, ico }) => ({ id, parent, q, a, kw, sum, ico }));
+    const nodes = row.data.nodes.map(({ id, parent, q, a, kw, sum, ico, rev }) => ({ id, parent, q, a, kw, sum, ico, rev: rev ?? 0 }));
     return { text: `Tree "${name}" sent to the view.`,
       data: { name, title: name, nodes, next: row.next_parent, changed: row.updated_at } };
   }));
@@ -289,6 +289,47 @@ function buildServer(db: SupabaseClient): McpServer {
     const boxes = ((row?.data as tree.Tree | undefined)?.trash ?? []).map(t =>
       ({ box: t.box, at: t.at, count: t.nodes.length, kw: t.nodes[0]?.kw ?? '', ico: t.nodes[0]?.ico ?? '' }));
     return { text: 'Trash sent to the view.', data: { trees: (gone ?? []).map(t => ({ name: t.name, at: t.deleted_at })), boxes } };
+  }));
+
+  // ----- Editing. For the drawing only, like the trash: changing what a box says is the user's decision, so the assistant has
+  // no tool for it. The box keeps its previous version (one version, in the box itself), and "rev" counts the changes: an edit
+  // made on an out-of-date copy is refused instead of overwriting a newer one (see migration 20261129060000_edit_box.sql).
+  const editing = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
+  const revision = z.number().int().min(0).describe('Revision of the box, as the drawing received it');
+
+  server.registerTool('edit_box', {
+    title: 'Edit a box',
+    description: 'Change the keyword, the question and the answer of one box (its previous version is kept), for the drawn view only.',
+    inputSchema: z.object({
+      tree: treeName,
+      box: boxId,
+      keyword: z.string().min(1).max(tree.KEYWORD_LENGTH),
+      question: z.string().min(1).max(TEXT_LENGTH),
+      answer: z.string().min(1).max(TEXT_LENGTH),
+      rev: revision,
+    }),
+    annotations: editing,
+    _meta: appOnly,
+  }, reply(async ({ tree: name, box, keyword, question, answer, rev }:
+      { tree: string; box: string; keyword: string; question: string; answer: string; rev: number }) => {
+    const { data, error } = await db.rpc('edit_tree_node',
+      { tree_name: name, box, new_kw: keyword, new_q: question, new_a: answer, expected_rev: rev });
+    if (error) throw new Error(error.message);
+    if (data === null) throw new Error(`No box "${box}" in the tree "${name}".`);
+    return { text: 'Box edited.', data: { tree: name, box, rev: data } };
+  }));
+
+  server.registerTool('undo_edit_box', {
+    title: 'Undo the edit of a box',
+    description: 'Put back the previous version of a box, right after an edit, for the drawn view only.',
+    inputSchema: z.object({ tree: treeName, box: boxId, rev: revision }),
+    annotations: editing,
+    _meta: appOnly,
+  }, reply(async ({ tree: name, box, rev }: { tree: string; box: string; rev: number }) => {
+    const { data, error } = await db.rpc('undo_edit_tree_node', { tree_name: name, box, expected_rev: rev });
+    if (error) throw new Error(error.message);
+    if (data === null) throw new Error(`Nothing to undo for "${box}" in the tree "${name}".`);
+    return { text: 'Edit undone.', data: { tree: name, box, rev: data } };
   }));
 
   server.registerTool('read_branch', {
