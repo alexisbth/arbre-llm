@@ -23,7 +23,7 @@ import { z } from 'npm:zod@4';
 import * as tree from './tree.ts';
 import { VIEW_HTML } from './view.ts';
 
-const VERSION = '0.5.2';
+const VERSION = '0.6.0';
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const PUBLIC_KEY = Deno.env.get('SUPABASE_ANON_KEY')!;          // public key: only lets requests reach the API
 const RESOURCE = `${SUPABASE_URL}/functions/v1/mcp`;            // this connector's public address
@@ -88,14 +88,15 @@ function buildServer(db: SupabaseClient): McpServer {
   // A tree's row: the tree, the box tapped in the drawing (next_parent) and the time of the last change
   type Row = { data: tree.Tree; next_parent: string | null; updated_at: string };
   const loadRow = async (name: string): Promise<Row> => {
-    const { data, error } = await db.from('trees').select('data, next_parent, updated_at').eq('name', name).maybeSingle();
+    const { data, error } = await db.from('trees').select('data, next_parent, updated_at').eq('name', name)
+      .is('deleted_at', null).maybeSingle();
     if (error) throw new Error(error.message);
     if (!data) throw new Error(`No tree named "${name}". Use list_trees to see the trees.`);
     return data as Row;
   };
   const load = async (name: string) => (await loadRow(name)).data;
   const create = async (wanted: string): Promise<string> => {
-    const { data: rows, error } = await db.from('trees').select('name');
+    const { data: rows, error } = await db.from('trees').select('name');   // trashed trees too: their names stay taken
     if (error) throw new Error(error.message);
     const name = tree.freeName(wanted, new Set(rows.map(r => r.name)));
     const { error: insertError } = await db.from('trees').insert({ name, data: tree.newTree(ROOT_TITLE) });
@@ -126,7 +127,9 @@ function buildServer(db: SupabaseClient): McpServer {
     _meta: view,
   }, reply(async ({ tree: wanted }: { tree?: string }) => {
     let name = wanted ?? NEW_TREE_NAME;
-    const { data: found, error } = wanted ? await db.from('trees').select('name').eq('name', wanted).maybeSingle() : { data: null, error: null };
+    const { data: found, error } = wanted
+      ? await db.from('trees').select('name').eq('name', wanted).is('deleted_at', null).maybeSingle()
+      : { data: null, error: null };
     if (error) throw new Error(error.message);
     if (!found) name = await create(name);          // the tree's name is the one asked for; its first box is just "Start"
     const data = await load(name);
@@ -140,7 +143,7 @@ function buildServer(db: SupabaseClient): McpServer {
     description: 'List your Ramifai trees: name, title, number of boxes, last change.',
     annotations: readOnly,
   }, reply(async () => {
-    const { data, error } = await db.from('trees').select('name, data, updated_at').order('name');
+    const { data, error } = await db.from('trees').select('name, data, updated_at').is('deleted_at', null).order('name');
     if (error) throw new Error(error.message);
     if (!data.length) return 'No tree yet. Use start_ramifai or create_tree to start one.';
     return data.map(t => `${t.name} (${t.data.nodes.length} boxes, changed ${t.updated_at.split('T')[0]})`).join('\n');
@@ -193,6 +196,86 @@ function buildServer(db: SupabaseClient): McpServer {
     await setNext(name, box);
     return { text: box ? `The next box goes under "${box}".` : 'The assistant chooses where the next box goes.',
       data: { tree: name, next: box } };
+  }));
+
+  // ----- Trash. For the drawing only: deleting is the user's decision, taken in the drawing, so the assistant has no tool
+  // to delete or restore anything. Nothing is erased at once: a tree or a box stays 30 days in the trash (see the
+  // migration 20261129030000_trash.sql). Each call also erases what has been there more than 30 days.
+  const trashing = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
+  const purge = async () => { await db.rpc('purge_trash'); };           // best effort: a failure here never blocks the user
+
+  server.registerTool('delete_box', {
+    title: 'Delete a box',
+    description: 'Put a box and the boxes under it in the trash, for the drawn view only.',
+    inputSchema: z.object({ tree: treeName, box: boxId }),
+    annotations: trashing,
+    _meta: appOnly,
+  }, reply(async ({ tree: name, box }: { tree: string; box: string }) => {
+    const { data, error } = await db.rpc('trash_tree_node', { tree_name: name, box });
+    if (error) throw new Error(error.message);
+    if (data === null) throw new Error(`No box "${box}" in the tree "${name}".`);
+    await purge();
+    return { text: `${data} box(es) put in the trash.`, data: { tree: name, box, removed: data } };
+  }));
+
+  server.registerTool('restore_box', {
+    title: 'Restore a box',
+    description: 'Take a box (and the boxes that were under it) out of the trash, for the drawn view only.',
+    inputSchema: z.object({ tree: treeName, box: boxId }),
+    annotations: trashing,
+    _meta: appOnly,
+  }, reply(async ({ tree: name, box }: { tree: string; box: string }) => {
+    const { data, error } = await db.rpc('restore_tree_node', { tree_name: name, box });
+    if (error) throw new Error(error.message);
+    if (data === null) throw new Error(`Nothing to restore for "${box}" in the tree "${name}".`);
+    return { text: `${data} box(es) restored.`, data: { tree: name, box, restored: data } };
+  }));
+
+  server.registerTool('delete_tree', {
+    title: 'Delete a tree',
+    description: 'Put a whole tree in the trash, for the drawn view only.',
+    inputSchema: z.object({ tree: treeName }),
+    annotations: trashing,
+    _meta: appOnly,
+  }, reply(async ({ tree: name }: { tree: string }) => {
+    const { data, error } = await db.from('trees').update({ deleted_at: new Date().toISOString(), next_parent: null })
+      .eq('name', name).is('deleted_at', null).select('name');
+    if (error) throw new Error(error.message);
+    if (!data?.length) throw new Error(`No tree named "${name}".`);
+    await purge();
+    return { text: `Tree "${name}" put in the trash.`, data: { tree: name } };
+  }));
+
+  server.registerTool('restore_tree', {
+    title: 'Restore a tree',
+    description: 'Take a tree out of the trash, for the drawn view only.',
+    inputSchema: z.object({ tree: treeName }),
+    annotations: trashing,
+    _meta: appOnly,
+  }, reply(async ({ tree: name }: { tree: string }) => {
+    const { data, error } = await db.from('trees').update({ deleted_at: null })
+      .eq('name', name).not('deleted_at', 'is', null).select('name');
+    if (error) throw new Error(error.message);
+    if (!data?.length) throw new Error(`No tree named "${name}" in the trash.`);
+    return { text: `Tree "${name}" restored.`, data: { tree: name } };
+  }));
+
+  // What is in the trash: the trees, and the boxes taken out of the tree being drawn
+  server.registerTool('get_trash', {
+    title: 'Trash',
+    description: 'Trashed trees and trashed boxes of one tree, for the drawn view only.',
+    inputSchema: z.object({ tree: treeName }),
+    annotations: readOnly,
+    _meta: appOnly,
+  }, reply(async ({ tree: name }: { tree: string }) => {
+    const { data: gone, error } = await db.from('trees').select('name, deleted_at').not('deleted_at', 'is', null)
+      .order('deleted_at', { ascending: false });
+    if (error) throw new Error(error.message);
+    const { data: row, error: rowError } = await db.from('trees').select('data').eq('name', name).is('deleted_at', null).maybeSingle();
+    if (rowError) throw new Error(rowError.message);
+    const boxes = ((row?.data as tree.Tree | undefined)?.trash ?? []).map(t =>
+      ({ box: t.box, at: t.at, count: t.nodes.length, kw: t.nodes[0]?.kw ?? '', ico: t.nodes[0]?.ico ?? '' }));
+    return { text: 'Trash sent to the view.', data: { trees: (gone ?? []).map(t => ({ name: t.name, at: t.deleted_at })), boxes } };
   }));
 
   server.registerTool('read_branch', {
