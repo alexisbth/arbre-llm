@@ -20,6 +20,11 @@
 // Language: 13 languages (see STR), chosen with the selector in the header, else the language the assistant reports, else the
 // browser's, else English; Arabic and Urdu are written right to left (the tree itself stays left to right).
 // Messages: JSON-RPC 2.0 through window.postMessage. One self-contained file, text inserted with textContent.
+// Sharing (migration 20261202000000_sharing.sql): the owner has a "Share" panel (people with access, invite by e-mail with a right
+// "read" or "edit", remove). A tree shared with you is drawn like another one, with only what your right allows: a reader
+// only looks (no "Next question here", no Delete, no Trash); an editor can also select boxes and delete them (and undo);
+// neither can mark "Next question here", erase for good, delete the tree or share it. When the assistant shows the shared trees
+// (tool show_shared), the page shows the invitations to accept or decline, and the trees to open or leave.
 export const VIEW_HTML = String.raw`<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -120,6 +125,18 @@ button.danger { color: var(--danger) }
 #help input { width: 20px; height: 20px }
 #delTreeBtn { margin-inline-end: auto }
 .gone { margin: 0; padding: 24px 14px; text-align: center; color: var(--ink3) }
+#who { margin: 0 0 2px; font-size: var(--font-text-sm-size, 14px); color: var(--ink3); unicode-bidi: plaintext }
+#share, #inbox { margin: 6px 0 2px; padding: 10px 12px; border-radius: var(--radius); background: var(--bg2) }
+.full #share, .full #inbox { flex: 0 1 auto; max-height: 50%; overflow-y: auto }
+#share h2, #inbox h2 { margin: 6px 0 2px; font-size: var(--font-text-sm-size, 14px); font-weight: var(--font-weight-semibold, 600); color: var(--ink3) }
+#share .row, #inbox .row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 48px }
+#share .row span, #inbox .row span { flex: 1 1 10em; min-width: 0; overflow-wrap: anywhere; unicode-bidi: plaintext }
+#share .none, #inbox .none { margin: 0 0 4px; color: var(--ink3) }
+#share form { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 }
+#share input { flex: 1 1 12em; min-width: 0; min-height: 44px; padding: 0 12px; border: var(--border-width-regular, 1px) solid var(--line); border-radius: var(--border-radius-full, 9999px);
+  background: var(--bg); color: var(--ink); font: inherit; font-size: var(--font-text-sm-size, 14px) }
+#share .foot { display: flex; justify-content: flex-end; margin-top: 8px }
+[data-inbox] #map, [data-inbox] #thread, [data-inbox] #banner, [data-inbox] .actions { display: none !important }
 [hidden] { display: none !important }
 </style>
 </head>
@@ -128,15 +145,20 @@ button.danger { color: var(--danger) }
   <header>
     <div class="titles"><h1 id="title">Ramifai</h1><p id="count"></p></div>
     <select id="lang" aria-label="Language"></select>
+    <button id="backBtn" type="button" hidden>Back</button>
+    <button id="shareBtn" type="button" hidden>Share</button>
     <button id="trashBtn" type="button" hidden>Trash</button>
     <button id="fit" type="button" hidden>Fit</button>
   </header>
+  <p id="who" hidden></p>
   <div id="banner" class="auto" role="status" aria-live="polite" hidden>
     <span class="text"></span><button id="del" class="del" type="button" hidden>Delete</button><button id="cancel" type="button" hidden>Cancel</button>
   </div>
   <p id="error" hidden></p>
   <div id="toast" role="status" aria-live="polite" hidden><span class="text"></span><button id="undo" type="button">Undo</button></div>
   <section id="trash" hidden></section>
+  <section id="share" hidden></section>
+  <section id="inbox" hidden></section>
   <div id="map"><div class="skeleton" id="skeleton"></div></div>
   <section id="thread"></section>
   <div class="actions"><button id="delTreeBtn" class="danger" type="button" hidden>Delete this tree</button><button id="expand" class="primary" type="button" hidden>Open the tree</button></div>
@@ -163,6 +185,8 @@ button.danger { color: var(--danger) }
   var timer = null, lastChange = 0, polling = false, picking = 0;   // picking: taps not saved yet
   var undoAction = null, toastTimer = null, armed = null, armTimer = null, trashOpen = false, armedTree = false, armTreeTimer = null;
   var sel = [], helpShown = false, longTimer = null;   // sel: boxes selected for deletion (Ctrl + click, or long press)
+  var role = 'owner', ownerMail = '', looked = null;   // role: 'owner', or 'edit' / 'read' on a tree shared with you; looked: box looked at by a guest
+  var inboxMode = false, shareOpen = false, lastShares = null, lastInbox = null;
   var $ = function (id) { return document.getElementById(id); };
 
   // ---------- Language ----------
@@ -358,6 +382,23 @@ button.danger { color: var(--danger) }
       ariaTree: 'درخت {t}', nextHere: 'اگلا سوال یہاں', ariaNext: '، اگلا سوال یہاں', newBranch: '(شروع سے نئی شاخ)',
       auto: 'خودکار: اسسٹنٹ طے کرتا ہے کہ ہر سوال کہاں جائے۔ منتخب کرنے کے لیے کسی خانے پر ٹیپ کریں۔' }
   };
+  // Texts of the sharing screens (migration 20261202000000_sharing.sql), in the same 13 languages; merged into STR below.
+  var STR2 = {
+    en: { share: "Share", shareTitle: "People with access", shareEmail: "E-mail address", shareRead: "Can read", shareEdit: "Can edit", invite: "Invite", sharePending: "invited", shareJoined: "joined", remove: "Remove", removeConfirm: "Remove? Tap again", shareNote: "Ramifai sends no e-mail: tell this person to sign in to Ramifai and ask their assistant to show the shared trees.", shareFail: "Could not share: {e}", unshareFail: "Could not remove: {e}", sharesFail: "Could not read the list: {e}", invited: "Invitation saved.", sharedRead: "Shared by {e} · read only", sharedEdit: "Shared by {e} · you can edit", by: "by {e}", back: "Back", inboxTitle: "Shared with you", invitations: "Invitations", sharedTrees: "Trees shared with you", accept: "Accept", decline: "Decline", open: "Open", leave: "Leave", leaveConfirm: "Leave? Tap again", acceptFail: "Could not accept: {e}", leaveFail: "Could not leave: {e}", inboxFail: "Could not read the shared trees: {e}" },
+    zh: { share: "共享", shareTitle: "有权访问的人", shareEmail: "电子邮件地址", shareRead: "可查看", shareEdit: "可编辑", invite: "邀请", sharePending: "待接受", shareJoined: "已加入", remove: "移除", removeConfirm: "移除？再点一次", shareNote: "Ramifai 不会发送电子邮件：请告诉对方登录 Ramifai，并让其助手显示共享的树。", shareFail: "无法共享：{e}", unshareFail: "无法移除：{e}", sharesFail: "无法读取列表：{e}", invited: "邀请已保存。", sharedRead: "由 {e} 共享 · 只读", sharedEdit: "由 {e} 共享 · 你可以编辑", by: "作者：{e}", back: "返回", inboxTitle: "与你共享", invitations: "邀请", sharedTrees: "与你共享的树", accept: "接受", decline: "拒绝", open: "打开", leave: "退出", leaveConfirm: "退出？再点一次", acceptFail: "无法接受：{e}", leaveFail: "无法退出：{e}", inboxFail: "无法读取共享的树：{e}" },
+    hi: { share: "साझा करें", shareTitle: "जिनके पास पहुँच है", shareEmail: "ईमेल पता", shareRead: "पढ़ सकते हैं", shareEdit: "संपादित कर सकते हैं", invite: "आमंत्रित करें", sharePending: "प्रतीक्षा में", shareJoined: "शामिल हो चुके", remove: "हटाएँ", removeConfirm: "हटाएँ? फिर से टैप करें", shareNote: "Ramifai कोई ईमेल नहीं भेजता: इस व्यक्ति से कहें कि वे Ramifai में साइन इन करें और अपने सहायक से साझा किए गए पेड़ दिखाने को कहें।", shareFail: "साझा नहीं हो सका: {e}", unshareFail: "हटाया नहीं जा सका: {e}", sharesFail: "सूची पढ़ी नहीं जा सकी: {e}", invited: "आमंत्रण सहेज लिया गया।", sharedRead: "{e} द्वारा साझा · केवल पढ़ने के लिए", sharedEdit: "{e} द्वारा साझा · आप संपादित कर सकते हैं", by: "{e} द्वारा", back: "वापस", inboxTitle: "आपके साथ साझा", invitations: "आमंत्रण", sharedTrees: "आपके साथ साझा किए गए पेड़", accept: "स्वीकारें", decline: "अस्वीकारें", open: "खोलें", leave: "छोड़ें", leaveConfirm: "छोड़ें? फिर से टैप करें", acceptFail: "स्वीकार नहीं हो सका: {e}", leaveFail: "छोड़ा नहीं जा सका: {e}", inboxFail: "साझा किए गए पेड़ पढ़े नहीं जा सके: {e}" },
+    es: { share: "Compartir", shareTitle: "Personas con acceso", shareEmail: "Correo electrónico", shareRead: "Puede leer", shareEdit: "Puede editar", invite: "Invitar", sharePending: "pendiente", shareJoined: "aceptada", remove: "Quitar", removeConfirm: "¿Quitar? Toca de nuevo", shareNote: "Ramifai no envía ningún correo: dile a esta persona que inicie sesión en Ramifai y que pida a su asistente que muestre los árboles compartidos.", shareFail: "No se pudo compartir: {e}", unshareFail: "No se pudo quitar: {e}", sharesFail: "No se pudo leer la lista: {e}", invited: "Invitación guardada.", sharedRead: "Compartido por {e} · solo lectura", sharedEdit: "Compartido por {e} · puedes editar", by: "por {e}", back: "Volver", inboxTitle: "Compartido contigo", invitations: "Invitaciones", sharedTrees: "Árboles compartidos contigo", accept: "Aceptar", decline: "Rechazar", open: "Abrir", leave: "Salir", leaveConfirm: "¿Salir? Toca de nuevo", acceptFail: "No se pudo aceptar: {e}", leaveFail: "No se pudo salir: {e}", inboxFail: "No se pudieron leer los árboles compartidos: {e}" },
+    ar: { share: "مشاركة", shareTitle: "الأشخاص الذين لديهم حق الوصول", shareEmail: "البريد الإلكتروني", shareRead: "يمكنه القراءة", shareEdit: "يمكنه التعديل", invite: "دعوة", sharePending: "قيد الانتظار", shareJoined: "انضم", remove: "إزالة", removeConfirm: "إزالة؟ اضغط مرة أخرى", shareNote: "لا يرسل Ramifai أي بريد إلكتروني: أخبر هذا الشخص أن يسجّل الدخول إلى Ramifai ويطلب من مساعده عرض الأشجار المشتركة.", shareFail: "تعذّرت المشاركة: {e}", unshareFail: "تعذّرت الإزالة: {e}", sharesFail: "تعذّرت قراءة القائمة: {e}", invited: "تم حفظ الدعوة.", sharedRead: "مشاركة من {e} · للقراءة فقط", sharedEdit: "مشاركة من {e} · يمكنك التعديل", by: "بقلم {e}", back: "رجوع", inboxTitle: "تمت مشاركته معك", invitations: "الدعوات", sharedTrees: "أشجار تمت مشاركتها معك", accept: "قبول", decline: "رفض", open: "فتح", leave: "مغادرة", leaveConfirm: "مغادرة؟ اضغط مرة أخرى", acceptFail: "تعذّر القبول: {e}", leaveFail: "تعذّرت المغادرة: {e}", inboxFail: "تعذّرت قراءة الأشجار المشتركة: {e}" },
+    fr: { share: "Partager", shareTitle: "Personnes ayant accès", shareEmail: "Adresse e-mail", shareRead: "Peut lire", shareEdit: "Peut modifier", invite: "Inviter", sharePending: "en attente", shareJoined: "a accepté", remove: "Retirer", removeConfirm: "Retirer ? Touchez à nouveau", shareNote: "Ramifai n'envoie pas d'e-mail : dites à cette personne de se connecter à Ramifai et de demander à son assistant d'afficher les arbres partagés.", shareFail: "Impossible de partager : {e}", unshareFail: "Impossible de retirer : {e}", sharesFail: "Impossible de lire la liste : {e}", invited: "Invitation enregistrée.", sharedRead: "Partagé par {e} · lecture seule", sharedEdit: "Partagé par {e} · vous pouvez modifier", by: "par {e}", back: "Retour", inboxTitle: "Partagé avec vous", invitations: "Invitations", sharedTrees: "Arbres partagés avec vous", accept: "Accepter", decline: "Refuser", open: "Ouvrir", leave: "Quitter", leaveConfirm: "Quitter ? Touchez à nouveau", acceptFail: "Impossible d'accepter : {e}", leaveFail: "Impossible de quitter : {e}", inboxFail: "Impossible de lire les arbres partagés : {e}" },
+    bn: { share: "শেয়ার করুন", shareTitle: "যাদের অ্যাক্সেস আছে", shareEmail: "ইমেল ঠিকানা", shareRead: "পড়তে পারবেন", shareEdit: "সম্পাদনা করতে পারবেন", invite: "আমন্ত্রণ জানান", sharePending: "অপেক্ষমাণ", shareJoined: "যোগ দিয়েছেন", remove: "সরান", removeConfirm: "সরাবেন? আবার ট্যাপ করুন", shareNote: "Ramifai কোনো ইমেল পাঠায় না: এই ব্যক্তিকে বলুন Ramifai-তে সাইন ইন করে তাঁর সহকারীকে শেয়ার করা গাছগুলো দেখাতে বলতে।", shareFail: "শেয়ার করা যায়নি: {e}", unshareFail: "সরানো যায়নি: {e}", sharesFail: "তালিকা পড়া যায়নি: {e}", invited: "আমন্ত্রণ সংরক্ষিত হয়েছে।", sharedRead: "{e}-এর শেয়ার করা · শুধু পড়ার জন্য", sharedEdit: "{e}-এর শেয়ার করা · আপনি সম্পাদনা করতে পারেন", by: "{e}-এর লেখা", back: "ফিরে যান", inboxTitle: "আপনার সঙ্গে শেয়ার করা", invitations: "আমন্ত্রণ", sharedTrees: "আপনার সঙ্গে শেয়ার করা গাছ", accept: "গ্রহণ করুন", decline: "প্রত্যাখ্যান করুন", open: "খুলুন", leave: "ছেড়ে দিন", leaveConfirm: "ছেড়ে দেবেন? আবার ট্যাপ করুন", acceptFail: "গ্রহণ করা যায়নি: {e}", leaveFail: "ছেড়ে দেওয়া যায়নি: {e}", inboxFail: "শেয়ার করা গাছ পড়া যায়নি: {e}" },
+    pt: { share: "Compartilhar", shareTitle: "Pessoas com acesso", shareEmail: "Endereço de e-mail", shareRead: "Pode ler", shareEdit: "Pode editar", invite: "Convidar", sharePending: "pendente", shareJoined: "aceitou", remove: "Remover", removeConfirm: "Remover? Toque novamente", shareNote: "O Ramifai não envia e-mail: diga a esta pessoa para entrar no Ramifai e pedir ao assistente que mostre as árvores compartilhadas.", shareFail: "Não foi possível compartilhar: {e}", unshareFail: "Não foi possível remover: {e}", sharesFail: "Não foi possível ler a lista: {e}", invited: "Convite salvo.", sharedRead: "Compartilhado por {e} · somente leitura", sharedEdit: "Compartilhado por {e} · você pode editar", by: "por {e}", back: "Voltar", inboxTitle: "Compartilhado com você", invitations: "Convites", sharedTrees: "Árvores compartilhadas com você", accept: "Aceitar", decline: "Recusar", open: "Abrir", leave: "Sair", leaveConfirm: "Sair? Toque novamente", acceptFail: "Não foi possível aceitar: {e}", leaveFail: "Não foi possível sair: {e}", inboxFail: "Não foi possível ler as árvores compartilhadas: {e}" },
+    id: { share: "Bagikan", shareTitle: "Orang yang punya akses", shareEmail: "Alamat e-mail", shareRead: "Dapat membaca", shareEdit: "Dapat mengedit", invite: "Undang", sharePending: "menunggu", shareJoined: "sudah bergabung", remove: "Hapus akses", removeConfirm: "Hapus akses? Ketuk lagi", shareNote: "Ramifai tidak mengirim e-mail: beri tahu orang ini untuk masuk ke Ramifai dan meminta asistennya menampilkan pohon yang dibagikan.", shareFail: "Tidak dapat membagikan: {e}", unshareFail: "Tidak dapat menghapus akses: {e}", sharesFail: "Tidak dapat membaca daftar: {e}", invited: "Undangan disimpan.", sharedRead: "Dibagikan oleh {e} · hanya baca", sharedEdit: "Dibagikan oleh {e} · Anda dapat mengedit", by: "oleh {e}", back: "Kembali", inboxTitle: "Dibagikan kepada Anda", invitations: "Undangan", sharedTrees: "Pohon yang dibagikan kepada Anda", accept: "Terima", decline: "Tolak", open: "Buka", leave: "Keluar", leaveConfirm: "Keluar? Ketuk lagi", acceptFail: "Tidak dapat menerima: {e}", leaveFail: "Tidak dapat keluar: {e}", inboxFail: "Tidak dapat membaca pohon yang dibagikan: {e}" },
+    ur: { share: "شیئر کریں", shareTitle: "رسائی رکھنے والے افراد", shareEmail: "ای میل ایڈریس", shareRead: "پڑھ سکتے ہیں", shareEdit: "ترمیم کر سکتے ہیں", invite: "مدعو کریں", sharePending: "انتظار میں", shareJoined: "شامل ہو چکے", remove: "ہٹائیں", removeConfirm: "ہٹائیں؟ دوبارہ ٹیپ کریں", shareNote: "Ramifai کوئی ای میل نہیں بھیجتا: اس شخص سے کہیں کہ Ramifai میں سائن اِن کرے اور اپنے اسسٹنٹ سے شیئر کیے گئے درخت دکھانے کو کہے۔", shareFail: "شیئر نہیں ہو سکا: {e}", unshareFail: "ہٹایا نہیں جا سکا: {e}", sharesFail: "فہرست نہیں پڑھی جا سکی: {e}", invited: "دعوت محفوظ ہو گئی۔", sharedRead: "{e} کی طرف سے شیئر کیا گیا · صرف پڑھنے کے لیے", sharedEdit: "{e} کی طرف سے شیئر کیا گیا · آپ ترمیم کر سکتے ہیں", by: "{e} کی طرف سے", back: "واپس", inboxTitle: "آپ کے ساتھ شیئر کیا گیا", invitations: "دعوتیں", sharedTrees: "آپ کے ساتھ شیئر کیے گئے درخت", accept: "قبول کریں", decline: "مسترد کریں", open: "کھولیں", leave: "چھوڑیں", leaveConfirm: "چھوڑیں؟ دوبارہ ٹیپ کریں", acceptFail: "قبول نہیں ہو سکا: {e}", leaveFail: "چھوڑا نہیں جا سکا: {e}", inboxFail: "شیئر کیے گئے درخت نہیں پڑھے جا سکے: {e}" },
+    ru: { share: "Поделиться", shareTitle: "У кого есть доступ", shareEmail: "Адрес e-mail", shareRead: "Может читать", shareEdit: "Может изменять", invite: "Пригласить", sharePending: "ожидает ответа", shareJoined: "приглашение принято", remove: "Убрать", removeConfirm: "Убрать? Нажмите ещё раз", shareNote: "Ramifai не отправляет e-mail: скажите этому человеку войти в Ramifai и попросить своего ассистента показать общие деревья.", shareFail: "Не удалось поделиться: {e}", unshareFail: "Не удалось убрать: {e}", sharesFail: "Не удалось прочитать список: {e}", invited: "Приглашение сохранено.", sharedRead: "Доступ от {e} · только чтение", sharedEdit: "Доступ от {e} · вы можете изменять", by: "автор: {e}", back: "Назад", inboxTitle: "Доступно вам", invitations: "Приглашения", sharedTrees: "Деревья, к которым вам дали доступ", accept: "Принять", decline: "Отклонить", open: "Открыть", leave: "Выйти", leaveConfirm: "Выйти? Нажмите ещё раз", acceptFail: "Не удалось принять: {e}", leaveFail: "Не удалось выйти: {e}", inboxFail: "Не удалось прочитать общие деревья: {e}" },
+    de: { share: "Teilen", shareTitle: "Personen mit Zugriff", shareEmail: "E-Mail-Adresse", shareRead: "Kann lesen", shareEdit: "Kann bearbeiten", invite: "Einladen", sharePending: "eingeladen", shareJoined: "beigetreten", remove: "Entfernen", removeConfirm: "Entfernen? Nochmal tippen", shareNote: "Ramifai verschickt keine E-Mail: Sag dieser Person, sie soll sich bei Ramifai anmelden und ihren Assistenten bitten, die geteilten Bäume anzuzeigen.", shareFail: "Teilen nicht möglich: {e}", unshareFail: "Entfernen nicht möglich: {e}", sharesFail: "Die Liste konnte nicht gelesen werden: {e}", invited: "Einladung gespeichert.", sharedRead: "Geteilt von {e} · nur lesen", sharedEdit: "Geteilt von {e} · du kannst bearbeiten", by: "von {e}", back: "Zurück", inboxTitle: "Mit dir geteilt", invitations: "Einladungen", sharedTrees: "Mit dir geteilte Bäume", accept: "Annehmen", decline: "Ablehnen", open: "Öffnen", leave: "Verlassen", leaveConfirm: "Verlassen? Nochmal tippen", acceptFail: "Annehmen nicht möglich: {e}", leaveFail: "Verlassen nicht möglich: {e}", inboxFail: "Die geteilten Bäume konnten nicht gelesen werden: {e}" },
+    ja: { share: "共有", shareTitle: "アクセスできる人", shareEmail: "メールアドレス", shareRead: "閲覧可", shareEdit: "編集可", invite: "招待", sharePending: "承諾待ち", shareJoined: "参加済み", remove: "アクセスを外す", removeConfirm: "アクセスを外しますか？もう一度タップ", shareNote: "Ramifai はメールを送りません。相手に Ramifai へのサインインと、アシスタントへ共有ツリーの表示を頼むよう伝えてください。", shareFail: "共有できませんでした：{e}", unshareFail: "アクセスを外せませんでした：{e}", sharesFail: "一覧を読み込めませんでした：{e}", invited: "招待を保存しました。", sharedRead: "{e} さんが共有 · 閲覧のみ", sharedEdit: "{e} さんが共有 · 編集できます", by: "作成者：{e}", back: "戻る", inboxTitle: "共有されたもの", invitations: "招待", sharedTrees: "共有されたツリー", accept: "承諾", decline: "辞退", open: "開く", leave: "抜ける", leaveConfirm: "抜けますか？もう一度タップ", acceptFail: "承諾できませんでした：{e}", leaveFail: "抜けられませんでした：{e}", inboxFail: "共有ツリーを読み込めませんでした：{e}" }
+  };
+  Object.keys(STR2).forEach(function (l) { for (var k in STR2[l]) STR[l][k] = STR2[l][k]; });
   var lang = 'en', chosen = null;              // chosen: the language picked with the selector, if any
   function knownLang(code) {                    // "fr-CA" -> "fr"; null when the page has no such language
     var c = String(code || '').toLowerCase().split(/[-_]/)[0];
@@ -388,12 +429,16 @@ button.danger { color: var(--danger) }
     root.dir = RTL[lang] ? 'rtl' : 'ltr';
     $('trashBtn').textContent = t('trash'); $('fit').textContent = t('fit'); $('cancel').textContent = t('cancel');
     $('undo').textContent = t('undo'); $('expand').textContent = t('expand');
+    $('shareBtn').textContent = t('share'); $('backBtn').textContent = t('back');
     $('lang').value = lang; $('lang').setAttribute('aria-label', t('langLabel'));
     ['helpTitle', 'helpPC', 'helpTouch', 'helpOk'].forEach(function (k) { $(k).textContent = t(k); });
     $('helpDontText').textContent = t('helpDont');
     disarm(); disarmTree();
     if (tree) render();
     if (trashOpen && lastTrash) renderTrash(lastTrash);
+    if (shareOpen && lastShares) renderShares(lastShares);
+    if (inboxMode && lastInbox) renderInbox(lastInbox);
+    applyRole();
     resize();
   }
   LANGS.forEach(function (l) { var o = document.createElement('option'); o.value = l[0]; o.textContent = l[1]; $('lang').appendChild(o); });
@@ -449,6 +494,7 @@ button.danger { color: var(--danger) }
     root.style.setProperty('--full-height', size.height ? size.height + 'px' : '100vh');
     $('fit').hidden = !full;
     $('trashBtn').hidden = !full;
+    applyRole();
     if (!full) { trashOpen = false; $('trash').hidden = true; }
     if (chooseLang() !== lang) applyLang();   // the assistant reports another language
     $('expand').hidden = full || !(context.availableDisplayModes || []).includes('fullscreen');
@@ -467,7 +513,10 @@ button.danger { color: var(--danger) }
   // ---------- The tree, kept up to date ----------
   function onToolResult(result) {
     var info = result.structuredContent || {};
+    if (info.shared && !info.tree) { showInbox(); return; }          // the assistant shows what is shared with the user
     if (!info.tree) return;
+    inboxMode = false; document.documentElement.removeAttribute('data-inbox'); $('inbox').hidden = true;
+    if (info.tree !== name) { looked = null; shareOpen = false; $('share').hidden = true; }
     name = info.tree;
     refresh(true);
   }
@@ -481,7 +530,9 @@ button.danger { color: var(--danger) }
       var grew = !tree || t.nodes.length !== tree.nodes.length;
       var before = picked;
       tree = t;
+      role = t.role || 'owner'; ownerMail = t.owner || '';   // t is the tree sent by the server here, not the text function
       sel = sel.filter(function (id) { return byId(id); });
+      if (looked && !byId(looked)) looked = null;
       if (!picking) picked = t.next || null;   // while a tap is being saved, the page's choice stands
       lastChange = Date.now();
       if (before && !picked) tellModel(null);   // the tapped box was used: the assistant chooses again
@@ -502,7 +553,7 @@ button.danger { color: var(--danger) }
 
   // ---------- "Next question here" ----------
   function toggleSel(id) {                      // adds a box to the selection, or takes it out (the first box is never deletable)
-    if (!tree || id === ROOT || document.body.className !== 'full') return;
+    if (!tree || id === ROOT || role === 'read' || document.body.className !== 'full') return;
     var i = sel.indexOf(id);
     if (i >= 0) sel.splice(i, 1); else sel.push(id);
     disarm();
@@ -510,6 +561,7 @@ button.danger { color: var(--danger) }
   }
   function pick(id) {
     if (!tree || id === picked) return;
+    if (role !== 'owner') { looked = id; render(); keepInView(id); return; }   // a guest only looks: nothing is saved
     var before = picked;
     picked = id;                                // shown at once, then saved on the server
     picking++;
@@ -545,6 +597,7 @@ button.danger { color: var(--danger) }
     });
   }
   $('cancel').addEventListener('click', function () {
+    if (role !== 'owner') { sel = []; looked = null; disarm(); render(); return; }
     if (sel.length) { sel = []; disarm(); render(); return; }
     unpick();
   });
@@ -569,7 +622,7 @@ button.danger { color: var(--danger) }
   });
   function disarm() { armed = null; clearTimeout(armTimer); $('del').textContent = t('del'); }
   function disarmTree() { armedTree = false; clearTimeout(armTreeTimer); $('delTreeBtn').textContent = t('delTree'); }
-  var targets = function () { return sel.length ? sel.slice() : (picked && picked !== ROOT ? [picked] : []); };   // boxes "Delete" acts on
+  var targets = function () { var x = picked || looked; return sel.length ? sel.slice() : (x && x !== ROOT ? [x] : []); };   // boxes "Delete" acts on
   // "Delete" needs two taps: the first asks, the second does it
   $('del').addEventListener('click', function () {
     var ids = targets(), key = ids.join(',');
@@ -730,7 +783,7 @@ button.danger { color: var(--danger) }
     return out;
   }
   var latest = function () { var n = tree.nodes[tree.nodes.length - 1]; return n ? n.id : ROOT; };
-  var current = function () { return picked || latest(); };   // the box whose thread is shown
+  var current = function () { return picked || looked || latest(); };   // the box whose thread is shown
   var label = function (n) { return (n.ico ? n.ico + ' ' : '') + (n.kw || ''); };
   var shorten = function (s, n) { return s.length > n ? s.slice(0, n - 1) + '…' : s; };
   function el(tag, attrs, text) {
@@ -810,9 +863,11 @@ button.danger { color: var(--danger) }
     renderThread();
     applyView();
     syncMapSize();
-    maybeHelp();
+    if (role !== 'read') maybeHelp();
+    applyRole();
   }
   function renderBanner() {
+    if (role !== 'owner') { renderGuestBanner(); return; }
     var b = $('banner'), text = b.querySelector('.text'), n = picked && byId(picked);
     b.hidden = false;
     var full = document.body.className === 'full';
@@ -839,7 +894,7 @@ button.danger { color: var(--danger) }
     path.forEach(function (n, i) {
       if (i > 0) box.appendChild(html('div', 'down', '↓'));
       var card = html('article', 'exchange' + (i === path.length - 1 ? ' current' : ''));
-      card.appendChild(html('p', 'kw', label(n)));
+      card.appendChild(html('p', 'kw', label(n) + (n.author ? ' · ' + t('by', { e: n.author }) : '')));
       card.appendChild(html('p', 'q', n.q || ''));
       card.appendChild(html('p', 'a', n.a || ''));
       box.appendChild(card);
@@ -946,6 +1001,7 @@ button.danger { color: var(--danger) }
       }
       else if (start && !start.moved && !start.id && document.body.className === 'full' && tree) {   // a tap on the empty background clears everything chosen
         if (sel.length) { sel = []; disarm(); render(); }
+        if (looked) { looked = null; render(); }
         if (picked) unpick();
       }
       start = null;
@@ -967,6 +1023,162 @@ button.danger { color: var(--danger) }
     }, function () {});
   });
   window.addEventListener('resize', function () { if (tree) fit(); });
+
+  // ---------- Sharing ----------
+  var rightLabel = function (r) { return t(r === 'edit' ? 'shareEdit' : 'shareRead'); };
+  // What the signed-in person can do here: the owner has everything; a guest has no Trash, no Share, no tree deletion
+  function applyRole() {
+    var full = document.body.className === 'full', owner = role === 'owner';
+    $('trashBtn').hidden = !(full && owner && !inboxMode);
+    $('fit').hidden = !(full && !inboxMode);
+    $('shareBtn').hidden = !(full && owner && tree && !inboxMode);
+    $('backBtn').hidden = !(tree && !owner && !inboxMode);
+    var who = $('who');
+    if (tree && !owner && !inboxMode) { who.textContent = t(role === 'edit' ? 'sharedEdit' : 'sharedRead', { e: ownerMail }); who.hidden = false; }
+    else who.hidden = true;
+    if (!owner || inboxMode) { trashOpen = false; $('trash').hidden = true; }
+    if (!(owner && tree)) { shareOpen = false; $('share').hidden = true; }
+    resize();
+  }
+  // The banner of a guest: nothing for a reader; for an editor, only when boxes are selected for deletion
+  function renderGuestBanner() {
+    var b = $('banner'), text = b.querySelector('.text'), n = looked && byId(looked);
+    var show = role === 'edit' && document.body.className === 'full' && !!(sel.length || n);
+    b.hidden = !show;
+    $('del').hidden = !(show && targets().length);
+    $('cancel').hidden = !show;
+    $('delTreeBtn').hidden = true;
+    if (!show) return;
+    b.className = 'auto';
+    text.textContent = sel.length ? t('selCount', { n: sel.length }) : label(n);
+    if (armed && armed !== targets().join(',')) disarm();
+  }
+  function twoTap(text, confirmText, action, cls) {    // a button that needs two taps
+    var b = html('button', cls || '', text), armedBtn = false, timer = null;
+    b.type = 'button';
+    b.addEventListener('click', function () {
+      if (!armedBtn) {
+        armedBtn = true;
+        b.textContent = confirmText;
+        timer = setTimeout(function () { armedBtn = false; b.textContent = text; }, ARM_MS);
+        return;
+      }
+      clearTimeout(timer);
+      action();
+    });
+    return b;
+  }
+  // Owner: the people a tree is shared with
+  function loadShares() {
+    if (!name || role !== 'owner') return;
+    callTool('list_shares', { tree: name }).then(renderShares, function (e) { showError(t('sharesFail', { e: e.message })); });
+  }
+  function renderShares(data) {
+    lastShares = data;
+    var box = $('share');
+    box.textContent = '';
+    box.hidden = !shareOpen;
+    if (!shareOpen) { resize(); return; }
+    box.appendChild(html('h2', '', t('shareTitle')));
+    if (!data.shares.length) box.appendChild(html('p', 'none', t('none')));
+    data.shares.forEach(function (p) {
+      var row = html('div', 'row');
+      row.appendChild(html('span', '', p.email + ' · ' + rightLabel(p.role) + ' · ' + t(p.accepted ? 'shareJoined' : 'sharePending')));
+      row.appendChild(twoTap(t('remove'), t('removeConfirm'), function () { unshare(p.id); }, 'danger'));
+      box.appendChild(row);
+    });
+    var form = html('form', 'invite'), input = html('input'), right = html('select'), go = html('button', 'primary', t('invite'));
+    input.type = 'email'; input.required = true; input.maxLength = 254; input.autocomplete = 'off';
+    input.placeholder = t('shareEmail'); input.setAttribute('aria-label', t('shareEmail'));
+    ['read', 'edit'].forEach(function (r) { var o = html('option', '', rightLabel(r)); o.value = r; right.appendChild(o); });
+    right.setAttribute('aria-label', t('shareTitle'));
+    go.type = 'submit';
+    form.addEventListener('submit', function (e) { e.preventDefault(); invite(input.value, right.value); });
+    form.appendChild(input); form.appendChild(right); form.appendChild(go);
+    box.appendChild(form);
+    box.appendChild(html('p', 'none', t('shareNote')));
+    var foot = html('div', 'foot'), close = html('button', '', t('close'));
+    close.type = 'button';
+    close.addEventListener('click', function () { shareOpen = false; box.hidden = true; resize(); });
+    foot.appendChild(close);
+    box.appendChild(foot);
+    resize();
+  }
+  function invite(email, right) {
+    callTool('share_tree', { tree: name, email: email, role: right }).then(function () { showError(''); toast(t('invited')); loadShares(); },
+      function (e) { showError(t('shareFail', { e: e.message })); });
+  }
+  function unshare(id) {
+    callTool('unshare', { tree: name, share: id }).then(function () { showError(''); loadShares(); },
+      function (e) { showError(t('unshareFail', { e: e.message })); });
+  }
+  $('shareBtn').addEventListener('click', function () {
+    shareOpen = !shareOpen;
+    if (shareOpen) loadShares(); else { $('share').hidden = true; resize(); }
+  });
+  // Guest: the invitations and the trees shared with them (the assistant opens this with show_shared)
+  function showInbox() {
+    if (polling) { setTimeout(showInbox, 200); return; }       // a refresh is under way: wait for it
+    inboxMode = true; stopPolling();
+    tree = null; name = null; picked = null; looked = null; sel = []; role = 'owner';
+    trashOpen = false; shareOpen = false; $('trash').hidden = true; $('share').hidden = true;
+    document.documentElement.setAttribute('data-inbox', '1');
+    $('title').textContent = t('inboxTitle'); $('count').textContent = '';
+    showError('');
+    applyRole();
+    loadInbox();
+  }
+  function loadInbox() { callTool('get_inbox', {}).then(renderInbox, function (e) { showError(t('inboxFail', { e: e.message })); }); }
+  function renderInbox(data) {
+    lastInbox = data;
+    var box = $('inbox');
+    box.textContent = '';
+    box.hidden = !inboxMode;
+    if (!inboxMode) { resize(); return; }
+    $('title').textContent = t('inboxTitle');
+    box.appendChild(html('h2', '', t('invitations')));
+    if (!data.invitations.length) box.appendChild(html('p', 'none', t('none')));
+    data.invitations.forEach(function (i) {
+      var row = html('div', 'row'), yes = html('button', 'primary', t('accept')), no = html('button', '', t('decline'));
+      row.appendChild(html('span', '', i.tree + ' · ' + i.owner + ' · ' + rightLabel(i.role)));
+      yes.type = 'button'; no.type = 'button';
+      yes.addEventListener('click', function () { acceptInvitation(i.id); });
+      no.addEventListener('click', function () { leaveShare(i.id); });
+      row.appendChild(yes); row.appendChild(no);
+      box.appendChild(row);
+    });
+    box.appendChild(html('h2', '', t('sharedTrees')));
+    if (!data.trees.length) box.appendChild(html('p', 'none', t('none')));
+    data.trees.forEach(function (x) {
+      var row = html('div', 'row'), go = html('button', 'primary', t('open'));
+      row.appendChild(html('span', '', x.name + ' · ' + x.owner + ' · ' + rightLabel(x.role) + ' · ' + t('count', { n: x.boxes })));
+      go.type = 'button';
+      go.addEventListener('click', function () { openShared(x.handle); });
+      row.appendChild(go);
+      row.appendChild(twoTap(t('leave'), t('leaveConfirm'), function () { leaveShare(x.share); }, 'danger'));
+      box.appendChild(row);
+    });
+    resize();
+  }
+  function acceptInvitation(id) {
+    callTool('accept_invitation', { share: id }).then(function (r) { showError(''); openShared(r.tree); },
+      function (e) { showError(t('acceptFail', { e: e.message })); });
+  }
+  function leaveShare(id) {
+    callTool('leave_share', { share: id }).then(function () { showError(''); loadInbox(); },
+      function (e) { showError(t('leaveFail', { e: e.message })); });
+  }
+  function openShared(handle) {                  // draws a shared tree, as any other tree
+    if (polling) { setTimeout(function () { openShared(handle); }, 200); return; }
+    inboxMode = false; document.documentElement.removeAttribute('data-inbox'); $('inbox').hidden = true;
+    name = handle; tree = null; picked = null; looked = null; sel = []; role = 'read'; ownerMail = '';
+    var sk = html('div', 'skeleton');
+    sk.id = 'skeleton';
+    $('map').textContent = ''; $('map').appendChild(sk); $('thread').textContent = ''; $('count').textContent = '';
+    applyRole();
+    refresh(true);
+  }
+  $('backBtn').addEventListener('click', showInbox);
 
   // ---------- Start ----------
   chosen = storedLang();
