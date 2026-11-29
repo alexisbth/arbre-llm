@@ -10,6 +10,9 @@
 // How it gets the tree: the assistant gives the page the tool's result ({ tree }); the page then calls
 // get_tree_view, which only pages can call, so the whole tree is not sent to the model again. It asks again every
 // few seconds while it is shown, so new boxes appear as the conversation goes on.
+// Deleting (side panel or full screen only): with a box tapped, "Delete" (tap twice) puts it and the boxes under it in the
+// trash; "Trash" lists what can be restored (boxes of this tree, deleted trees) and deletes the whole tree. Every
+// deletion shows an "Undo". Things stay 30 days in the trash. Only the user can do this: the assistant has no such tool.
 // Colours, font and radii come from the assistant's style variables, so the page looks like the chat around it.
 // Messages: JSON-RPC 2.0 through window.postMessage. One self-contained file, text inserted with textContent.
 export const VIEW_HTML = String.raw`<!DOCTYPE html>
@@ -88,6 +91,19 @@ svg { display: block; width: 100%; height: 100% }
 .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px }
 .kw, .q, .a, h1, #banner .where { unicode-bidi: plaintext }
 .skeleton { height: 160px; border-radius: var(--radius); background: var(--bg2) }
+#banner button.del { background: transparent; color: var(--acc-ink) }
+#toast { display: flex; align-items: center; gap: 10px; margin: 6px 0 2px; padding: 8px 8px 8px 14px; min-height: 52px;
+  border-radius: var(--radius); background: var(--inv); color: var(--inv-ink); font-size: var(--font-text-sm-size, 14px) }
+#toast .text { flex: 1; min-width: 0 }
+#trash { margin: 6px 0 2px; padding: 10px 12px; border-radius: var(--radius); background: var(--bg2) }
+.full #trash { flex: 0 1 auto; max-height: 40%; overflow-y: auto }
+#trash h2 { margin: 6px 0 2px; font-size: var(--font-text-sm-size, 14px); font-weight: var(--font-weight-semibold, 600); color: var(--ink3) }
+#trash .row { display: flex; align-items: center; gap: 8px; min-height: 48px }
+#trash .row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+#trash .none { margin: 0 0 4px; color: var(--ink3) }
+#trash .foot { display: flex; justify-content: space-between; gap: 8px; margin-top: 8px }
+button.danger { color: var(--danger) }
+.gone { margin: 0; padding: 24px 14px; text-align: center; color: var(--ink3) }
 [hidden] { display: none !important }
 </style>
 </head>
@@ -95,12 +111,15 @@ svg { display: block; width: 100%; height: 100% }
 <div id="app">
   <header>
     <div class="titles"><h1 id="title">Ramifai</h1><p id="count"></p></div>
+    <button id="trashBtn" type="button" hidden>Trash</button>
     <button id="fit" type="button" hidden>Fit</button>
   </header>
   <div id="banner" class="auto" role="status" aria-live="polite" hidden>
-    <span class="text"></span><button id="cancel" type="button" hidden>Cancel</button>
+    <span class="text"></span><button id="del" class="del" type="button" hidden>Delete</button><button id="cancel" type="button" hidden>Cancel</button>
   </div>
   <p id="error" hidden></p>
+  <div id="toast" role="status" aria-live="polite" hidden><span class="text"></span><button id="undo" type="button">Undo</button></div>
+  <section id="trash" hidden></section>
   <div id="map"><div class="skeleton" id="skeleton"></div></div>
   <section id="thread"></section>
   <div class="actions"><button id="expand" class="primary" type="button" hidden>Open the tree</button></div>
@@ -112,11 +131,13 @@ svg { display: block; width: 100%; height: 100% }
   var FLAG_W = 150, FLAG_H = 24, FLAG_GAP = 10, FLAG_TIP = 6;   // the "Next question here" flag above the tapped box
   var INLINE_MAP_MAX = 240;                    // px: tallest map in the conversation
   var ZOOM_MIN = 0.2, ZOOM_MAX = 3, ZOOM_FIT_MAX = 1.2, WHEEL = 0.0015, TAP = 8, MARGIN = 24;
+  var TOAST_MS = 15000, ARM_MS = 4000;       // how long "Undo" stays, and how long "Delete" waits for its second tap
   var POLL_MS = 4000, IDLE_STOP_MS = 30 * 60 * 1000;   // look for new boxes every 4 s; stop after 30 min without change
   var SVGNS = 'http://www.w3.org/2000/svg';
   var nextId = 1, pending = {}, context = {}, hostCaps = {}, ready = false;
   var name = null, tree = null, picked = null, pos = {}, view = { x: 0, y: 0, k: 1 }, mapSize = null;
   var timer = null, lastChange = 0, polling = false, picking = 0;   // picking: taps not saved yet
+  var undoAction = null, toastTimer = null, armed = null, armTimer = null, trashOpen = false, armedTree = false;
   var $ = function (id) { return document.getElementById(id); };
 
   // ---------- Messages with the assistant ----------
@@ -164,6 +185,8 @@ svg { display: block; width: 100%; height: 100% }
     var size = context.containerDimensions || {};
     root.style.setProperty('--full-height', size.height ? size.height + 'px' : '100vh');
     $('fit').hidden = !full;
+    $('trashBtn').hidden = !full;
+    if (!full) { trashOpen = false; $('trash').hidden = true; }
     $('expand').hidden = full || !(context.availableDisplayModes || []).includes('fullscreen');
     if (tree) { render(); fit(); }
   }
@@ -248,6 +271,132 @@ svg { display: block; width: 100%; height: 100% }
       render();
       showError('Could not cancel: ' + e.message);
     });
+  });
+
+  // ---------- Trash: delete, undo, restore ----------
+  function toast(text, undo) {                  // a message with "Undo" for a few seconds
+    clearTimeout(toastTimer);
+    undoAction = undo || null;
+    $('toast').querySelector('.text').textContent = text;
+    $('undo').hidden = !undo;
+    $('toast').hidden = false;
+    toastTimer = setTimeout(function () { $('toast').hidden = true; undoAction = null; resize(); }, TOAST_MS);
+    resize();
+  }
+  $('undo').addEventListener('click', function () {
+    var undo = undoAction;
+    clearTimeout(toastTimer);
+    $('toast').hidden = true;
+    undoAction = null;
+    if (undo) undo();
+    resize();
+  });
+  function disarm() { armed = null; clearTimeout(armTimer); $('del').textContent = 'Delete'; }
+  function subtreeSize(id) { var n = 1; childrenOf(id).forEach(function (c) { n += subtreeSize(c.id); }); return n; }
+  // "Delete" needs two taps: the first says what will go, the second does it
+  $('del').addEventListener('click', function () {
+    var id = picked;
+    if (!tree || !id || id === ROOT) return;
+    if (armed !== id) {
+      var n = subtreeSize(id);
+      armed = id;
+      $('del').textContent = (n > 1 ? 'Delete ' + n + ' boxes? ' : 'Delete? ') + 'Tap again';
+      clearTimeout(armTimer);
+      armTimer = setTimeout(disarm, ARM_MS);
+      return;
+    }
+    disarm();
+    deleteBox(id);
+  });
+  function deleteBox(id) {
+    var tapped = picked;
+    callTool('delete_box', { tree: name, box: id }).then(function (r) {
+      if (tapped === id) { picked = null; tellModel(null); }
+      showError('');
+      toast((r.removed > 1 ? r.removed + ' boxes' : 'Box') + ' deleted. Kept 30 days in the trash.', function () { restoreBox(id); });
+      refresh(true);
+    }, function (e) { showError('Could not delete: ' + e.message); });
+  }
+  function restoreBox(id) {
+    return callTool('restore_box', { tree: name, box: id }).then(function () { showError(''); refresh(true); },
+      function (e) { showError('Could not restore: ' + e.message); });
+  }
+  function restoreTree(treeName) {              // the tree is opened again in the drawing
+    return callTool('restore_tree', { tree: treeName }).then(function () {
+      showError('');
+      name = treeName; tree = null; picked = null; trashOpen = false; $('trash').hidden = true;
+      refresh(true);
+    }, function (e) { showError('Could not restore: ' + e.message); });
+  }
+  function deleteTree() {
+    var was = name;
+    callTool('delete_tree', { tree: was }).then(function () {
+      showError('');
+      stopPolling();
+      tree = null; picked = null; trashOpen = false; $('trash').hidden = true; $('banner').hidden = true;
+      $('thread').textContent = ''; $('count').textContent = '';
+      $('map').textContent = '';
+      $('map').appendChild(html('p', 'gone', 'This tree is in the trash.'));
+      toast('Tree deleted. Kept 30 days in the trash.', function () { restoreTree(was); });
+    }, function (e) { showError('Could not delete the tree: ' + e.message); });
+  }
+  function ago(iso) {
+    var d = Math.floor((Date.now() - Date.parse(iso)) / 86400000);
+    return d < 1 ? 'today' : d + (d === 1 ? ' day ago' : ' days ago');
+  }
+  function trashRow(parent, text, action) {
+    var row = html('div', 'row');
+    row.appendChild(html('span', '', text));
+    var b = html('button', '', 'Restore');
+    b.type = 'button';
+    b.addEventListener('click', action);
+    row.appendChild(b);
+    parent.appendChild(row);
+  }
+  function loadTrash() {
+    if (!name) return;
+    callTool('get_trash', { tree: name }).then(renderTrash, function (e) { showError('Could not read the trash: ' + e.message); });
+  }
+  function renderTrash(t) {
+    var box = $('trash');
+    box.textContent = '';
+    box.hidden = !trashOpen;
+    if (!trashOpen) { resize(); return; }
+    box.appendChild(html('h2', '', 'Boxes deleted from this tree (kept 30 days)'));
+    if (!t.boxes.length) box.appendChild(html('p', 'none', 'None.'));
+    t.boxes.forEach(function (b) {
+      trashRow(box, (b.ico ? b.ico + ' ' : '') + (b.kw || b.box) + (b.count > 1 ? ' +' + (b.count - 1) : '') + ' · ' + ago(b.at),
+        function () { restoreBox(b.box).then(loadTrash); });
+    });
+    box.appendChild(html('h2', '', 'Deleted trees'));
+    if (!t.trees.length) box.appendChild(html('p', 'none', 'None.'));
+    t.trees.forEach(function (x) {
+      trashRow(box, x.name + ' · ' + ago(x.at), function () { restoreTree(x.name); });
+    });
+    var foot = html('div', 'foot');
+    var del = html('button', 'danger', 'Delete this tree');
+    del.type = 'button';
+    del.addEventListener('click', function () {   // two taps here too
+      if (!armedTree) {
+        armedTree = true;
+        del.textContent = 'Delete the whole tree? Tap again';
+        setTimeout(function () { armedTree = false; del.textContent = 'Delete this tree'; }, ARM_MS);
+        return;
+      }
+      armedTree = false;
+      deleteTree();
+    });
+    var close = html('button', '', 'Close');
+    close.type = 'button';
+    close.addEventListener('click', function () { trashOpen = false; box.hidden = true; resize(); });
+    if (tree) foot.appendChild(del);              // nothing to delete when the tree is already in the trash
+    foot.appendChild(close);
+    box.appendChild(foot);
+    resize();
+  }
+  $('trashBtn').addEventListener('click', function () {
+    trashOpen = !trashOpen;
+    if (trashOpen) loadTrash(); else { $('trash').hidden = true; resize(); }
   });
 
   // ---------- Drawing ----------
@@ -350,6 +499,8 @@ svg { display: block; width: 100%; height: 100% }
       text.appendChild(html('span', 'where', n.id === ROOT ? label(n) + ' (new branch from the start)' : label(n)));
     } else text.textContent = 'Auto: Claude picks where each question goes. Tap a box to choose.';
     $('cancel').hidden = !n;
+    $('del').hidden = !(n && n.id !== ROOT && document.body.className === 'full');
+    if (armed && armed !== picked) disarm();
   }
 
   // Thread: on the side panel or full screen, the path from the start to the current box;
@@ -478,7 +629,7 @@ svg { display: block; width: 100%; height: 100% }
   window.addEventListener('resize', function () { if (tree) fit(); });
 
   // ---------- Start ----------
-  request('ui/initialize', { appInfo: { name: 'Ramifai tree', version: '0.5.2' },
+  request('ui/initialize', { appInfo: { name: 'Ramifai tree', version: '0.6.0' },
     appCapabilities: { availableDisplayModes: ['inline', 'fullscreen'] }, protocolVersion: PROTOCOL })
     .then(function (r) {
       ready = true;
