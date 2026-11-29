@@ -10,8 +10,8 @@
 // How it gets the tree: the assistant gives the page the tool's result ({ tree }); the page then calls
 // get_tree_view, which only pages can call, so the whole tree is not sent to the model again. It asks again every
 // few seconds while it is shown, so new boxes appear as the conversation goes on.
-// Deleting (side panel or full screen only): with a box tapped, "Delete" (tap twice) puts it and the boxes under it in the
-// trash; "Trash" lists what can be restored (boxes of this tree, deleted trees) and deletes the whole tree. Every
+// Deleting (side panel or full screen only): with a box tapped, "Delete" (tap twice) puts that box in the
+// trash (the boxes under it move up to its parent, so the chain is kept); "Trash" lists what can be restored (boxes of this tree, deleted trees) and deletes the whole tree. Every
 // deletion shows an "Undo". Things stay 30 days in the trash. Only the user can do this: the assistant has no such tool.
 // Colours, font and radii come from the assistant's style variables, so the page looks like the chat around it.
 // Language: 13 languages (see STR), chosen with the selector in the header, else the language the assistant reports, else the
@@ -159,8 +159,8 @@ button.danger { color: var(--danger) }
       loadFail: 'The tree could not be loaded.', refreshFail: 'Could not refresh the tree: {e}', pickFail: 'Could not mark the box: {e}',
       cancelFail: 'Could not cancel: {e}', delFail: 'Could not delete: {e}', restoreFail: 'Could not restore: {e}',
       delTreeFail: 'Could not delete the tree: {e}', trashFail: 'Could not read the trash: {e}',
-      confirm1: 'Delete? Tap again', confirm: { other: 'Delete {n} boxes? Tap again' },
-      deleted1: 'Box deleted.', deleted: { other: '{n} boxes deleted.' }, kept: 'Kept 30 days in the trash.',
+      confirm1: 'Delete? Tap again',
+      deleted1: 'Box deleted.', kept: 'Kept 30 days in the trash.',
       treeDeleted: 'Tree deleted.', treeInTrash: 'This tree is in the trash.',
       trashBoxes: 'Boxes deleted from this tree (kept 30 days)', none: 'None.', trashTrees: 'Deleted trees',
       delTree: 'Delete this tree', delTreeConfirm: 'Delete the whole tree? Tap again',
@@ -172,8 +172,8 @@ button.danger { color: var(--danger) }
       loadFail: "Impossible de charger l'arbre.", refreshFail: "Impossible d'actualiser l'arbre : {e}", pickFail: 'Impossible de marquer la boîte : {e}',
       cancelFail: "Impossible d'annuler : {e}", delFail: 'Impossible de supprimer : {e}', restoreFail: 'Impossible de restaurer : {e}',
       delTreeFail: "Impossible de supprimer l'arbre : {e}", trashFail: 'Impossible de lire la corbeille : {e}',
-      confirm1: 'Supprimer ? Touchez à nouveau', confirm: { other: 'Supprimer {n} boîtes ? Touchez à nouveau' },
-      deleted1: 'Boîte supprimée.', deleted: { other: '{n} boîtes supprimées.' }, kept: 'Conservé 30 jours dans la corbeille.',
+      confirm1: 'Supprimer ? Touchez à nouveau',
+      deleted1: 'Boîte supprimée.', kept: 'Conservé 30 jours dans la corbeille.',
       treeDeleted: 'Arbre supprimé.', treeInTrash: 'Cet arbre est dans la corbeille.',
       trashBoxes: 'Boîtes supprimées de cet arbre (conservées 30 jours)', none: 'Rien.', trashTrees: 'Arbres supprimés',
       delTree: 'Supprimer cet arbre', delTreeConfirm: "Supprimer tout l'arbre ? Touchez à nouveau",
@@ -185,8 +185,8 @@ button.danger { color: var(--danger) }
       loadFail: 'No se pudo cargar el árbol.', refreshFail: 'No se pudo actualizar el árbol: {e}', pickFail: 'No se pudo marcar la caja: {e}',
       cancelFail: 'No se pudo cancelar: {e}', delFail: 'No se pudo eliminar: {e}', restoreFail: 'No se pudo restaurar: {e}',
       delTreeFail: 'No se pudo eliminar el árbol: {e}', trashFail: 'No se pudo leer la papelera: {e}',
-      confirm1: '¿Eliminar? Toca de nuevo', confirm: { other: '¿Eliminar {n} cajas? Toca de nuevo' },
-      deleted1: 'Caja eliminada.', deleted: { other: '{n} cajas eliminadas.' }, kept: 'Se conserva 30 días en la papelera.',
+      confirm1: '¿Eliminar? Toca de nuevo',
+      deleted1: 'Caja eliminada.', kept: 'Se conserva 30 días en la papelera.',
       treeDeleted: 'Árbol eliminado.', treeInTrash: 'Este árbol está en la papelera.',
       trashBoxes: 'Cajas eliminadas de este árbol (se conservan 30 días)', none: 'Nada.', trashTrees: 'Árboles eliminados',
       delTree: 'Eliminar este árbol', delTreeConfirm: '¿Eliminar todo el árbol? Toca de nuevo',
@@ -198,8 +198,8 @@ button.danger { color: var(--danger) }
       loadFail: 'Não foi possível carregar a árvore.', refreshFail: 'Não foi possível atualizar a árvore: {e}', pickFail: 'Não foi possível marcar a caixa: {e}',
       cancelFail: 'Não foi possível cancelar: {e}', delFail: 'Não foi possível excluir: {e}', restoreFail: 'Não foi possível restaurar: {e}',
       delTreeFail: 'Não foi possível excluir a árvore: {e}', trashFail: 'Não foi possível ler a lixeira: {e}',
-      confirm1: 'Excluir? Toque novamente', confirm: { other: 'Excluir {n} caixas? Toque novamente' },
-      deleted1: 'Caixa excluída.', deleted: { other: '{n} caixas excluídas.' }, kept: 'Mantido por 30 dias na lixeira.',
+      confirm1: 'Excluir? Toque novamente',
+      deleted1: 'Caixa excluída.', kept: 'Mantido por 30 dias na lixeira.',
       treeDeleted: 'Árvore excluída.', treeInTrash: 'Esta árvore está na lixeira.',
       trashBoxes: 'Caixas excluídas desta árvore (mantidas por 30 dias)', none: 'Nada.', trashTrees: 'Árvores excluídas',
       delTree: 'Excluir esta árvore', delTreeConfirm: 'Excluir a árvore inteira? Toque novamente',
@@ -211,8 +211,8 @@ button.danger { color: var(--danger) }
       loadFail: 'Der Baum konnte nicht geladen werden.', refreshFail: 'Der Baum konnte nicht aktualisiert werden: {e}', pickFail: 'Das Feld konnte nicht markiert werden: {e}',
       cancelFail: 'Abbrechen nicht möglich: {e}', delFail: 'Löschen nicht möglich: {e}', restoreFail: 'Wiederherstellen nicht möglich: {e}',
       delTreeFail: 'Der Baum konnte nicht gelöscht werden: {e}', trashFail: 'Der Papierkorb konnte nicht gelesen werden: {e}',
-      confirm1: 'Löschen? Nochmal tippen', confirm: { other: '{n} Felder löschen? Nochmal tippen' },
-      deleted1: 'Feld gelöscht.', deleted: { other: '{n} Felder gelöscht.' }, kept: '30 Tage im Papierkorb aufbewahrt.',
+      confirm1: 'Löschen? Nochmal tippen',
+      deleted1: 'Feld gelöscht.', kept: '30 Tage im Papierkorb aufbewahrt.',
       treeDeleted: 'Baum gelöscht.', treeInTrash: 'Dieser Baum liegt im Papierkorb.',
       trashBoxes: 'Aus diesem Baum gelöschte Felder (30 Tage aufbewahrt)', none: 'Keine.', trashTrees: 'Gelöschte Bäume',
       delTree: 'Diesen Baum löschen', delTreeConfirm: 'Ganzen Baum löschen? Nochmal tippen',
@@ -225,9 +225,7 @@ button.danger { color: var(--danger) }
       cancelFail: 'Не удалось отменить: {e}', delFail: 'Не удалось удалить: {e}', restoreFail: 'Не удалось восстановить: {e}',
       delTreeFail: 'Не удалось удалить дерево: {e}', trashFail: 'Не удалось прочитать корзину: {e}',
       confirm1: 'Удалить? Нажмите ещё раз',
-      confirm: { one: 'Удалить {n} ячейку? Нажмите ещё раз', few: 'Удалить {n} ячейки? Нажмите ещё раз', many: 'Удалить {n} ячеек? Нажмите ещё раз', other: 'Удалить {n} ячейки? Нажмите ещё раз' },
       deleted1: 'Ячейка удалена.',
-      deleted: { one: '{n} ячейка удалена.', few: '{n} ячейки удалены.', many: '{n} ячеек удалено.', other: '{n} ячейки удалены.' },
       kept: 'Хранится 30 дней в корзине.',
       treeDeleted: 'Дерево удалено.', treeInTrash: 'Это дерево в корзине.',
       trashBoxes: 'Ячейки, удалённые из этого дерева (хранятся 30 дней)', none: 'Пусто.', trashTrees: 'Удалённые деревья',
@@ -240,8 +238,8 @@ button.danger { color: var(--danger) }
       loadFail: 'Pohon tidak dapat dimuat.', refreshFail: 'Tidak dapat memperbarui pohon: {e}', pickFail: 'Tidak dapat menandai kotak: {e}',
       cancelFail: 'Tidak dapat membatalkan: {e}', delFail: 'Tidak dapat menghapus: {e}', restoreFail: 'Tidak dapat memulihkan: {e}',
       delTreeFail: 'Tidak dapat menghapus pohon: {e}', trashFail: 'Tidak dapat membaca tempat sampah: {e}',
-      confirm1: 'Hapus? Ketuk lagi', confirm: { other: 'Hapus {n} kotak? Ketuk lagi' },
-      deleted1: 'Kotak dihapus.', deleted: { other: '{n} kotak dihapus.' }, kept: 'Disimpan 30 hari di tempat sampah.',
+      confirm1: 'Hapus? Ketuk lagi',
+      deleted1: 'Kotak dihapus.', kept: 'Disimpan 30 hari di tempat sampah.',
       treeDeleted: 'Pohon dihapus.', treeInTrash: 'Pohon ini ada di tempat sampah.',
       trashBoxes: 'Kotak yang dihapus dari pohon ini (disimpan 30 hari)', none: 'Kosong.', trashTrees: 'Pohon yang dihapus',
       delTree: 'Hapus pohon ini', delTreeConfirm: 'Hapus seluruh pohon? Ketuk lagi',
@@ -253,8 +251,8 @@ button.danger { color: var(--danger) }
       loadFail: '无法加载这棵树。', refreshFail: '无法刷新这棵树：{e}', pickFail: '无法标记该框：{e}',
       cancelFail: '无法取消：{e}', delFail: '无法删除：{e}', restoreFail: '无法恢复：{e}',
       delTreeFail: '无法删除这棵树：{e}', trashFail: '无法读取回收站：{e}',
-      confirm1: '删除？再点一次', confirm: { other: '删除 {n} 个框？再点一次' },
-      deleted1: '已删除该框。', deleted: { other: '已删除 {n} 个框。' }, kept: '在回收站中保留 30 天。',
+      confirm1: '删除？再点一次',
+      deleted1: '已删除该框。', kept: '在回收站中保留 30 天。',
       treeDeleted: '已删除这棵树。', treeInTrash: '这棵树在回收站中。',
       trashBoxes: '已从这棵树删除的框（保留 30 天）', none: '无。', trashTrees: '已删除的树',
       delTree: '删除这棵树', delTreeConfirm: '删除整棵树？再点一次',
@@ -266,8 +264,8 @@ button.danger { color: var(--danger) }
       loadFail: 'ツリーを読み込めませんでした。', refreshFail: 'ツリーを更新できませんでした：{e}', pickFail: 'ボックスに印を付けられませんでした：{e}',
       cancelFail: 'キャンセルできませんでした：{e}', delFail: '削除できませんでした：{e}', restoreFail: '復元できませんでした：{e}',
       delTreeFail: 'ツリーを削除できませんでした：{e}', trashFail: 'ゴミ箱を読み込めませんでした：{e}',
-      confirm1: '削除しますか？もう一度タップ', confirm: { other: '{n} 個のボックスを削除しますか？もう一度タップ' },
-      deleted1: 'ボックスを削除しました。', deleted: { other: '{n} 個のボックスを削除しました。' }, kept: 'ゴミ箱に30日間保管されます。',
+      confirm1: '削除しますか？もう一度タップ',
+      deleted1: 'ボックスを削除しました。', kept: 'ゴミ箱に30日間保管されます。',
       treeDeleted: 'ツリーを削除しました。', treeInTrash: 'このツリーはゴミ箱にあります。',
       trashBoxes: 'このツリーから削除されたボックス（30日間保管）', none: 'なし。', trashTrees: '削除されたツリー',
       delTree: 'このツリーを削除', delTreeConfirm: 'ツリー全体を削除しますか？もう一度タップ',
@@ -279,8 +277,8 @@ button.danger { color: var(--danger) }
       loadFail: 'पेड़ लोड नहीं हो सका।', refreshFail: 'पेड़ रीफ़्रेश नहीं हो सका: {e}', pickFail: 'बॉक्स पर निशान नहीं लग सका: {e}',
       cancelFail: 'रद्द नहीं हो सका: {e}', delFail: 'हटाया नहीं जा सका: {e}', restoreFail: 'पुनः स्थापित नहीं हो सका: {e}',
       delTreeFail: 'पेड़ हटाया नहीं जा सका: {e}', trashFail: 'ट्रैश पढ़ा नहीं जा सका: {e}',
-      confirm1: 'हटाएँ? फिर से टैप करें', confirm: { other: '{n} बॉक्स हटाएँ? फिर से टैप करें' },
-      deleted1: 'बॉक्स हटा दिया गया।', deleted: { other: '{n} बॉक्स हटा दिए गए।' }, kept: 'ट्रैश में 30 दिन तक रखा जाएगा।',
+      confirm1: 'हटाएँ? फिर से टैप करें',
+      deleted1: 'बॉक्स हटा दिया गया।', kept: 'ट्रैश में 30 दिन तक रखा जाएगा।',
       treeDeleted: 'पेड़ हटा दिया गया।', treeInTrash: 'यह पेड़ ट्रैश में है।',
       trashBoxes: 'इस पेड़ से हटाए गए बॉक्स (30 दिन तक रखे जाते हैं)', none: 'कोई नहीं।', trashTrees: 'हटाए गए पेड़',
       delTree: 'इस पेड़ को हटाएँ', delTreeConfirm: 'पूरा पेड़ हटाएँ? फिर से टैप करें',
@@ -292,8 +290,8 @@ button.danger { color: var(--danger) }
       loadFail: 'গাছটি লোড করা যায়নি।', refreshFail: 'গাছটি রিফ্রেশ করা যায়নি: {e}', pickFail: 'বক্সটি চিহ্নিত করা যায়নি: {e}',
       cancelFail: 'বাতিল করা যায়নি: {e}', delFail: 'মোছা যায়নি: {e}', restoreFail: 'পুনরুদ্ধার করা যায়নি: {e}',
       delTreeFail: 'গাছটি মোছা যায়নি: {e}', trashFail: 'ট্র্যাশ পড়া যায়নি: {e}',
-      confirm1: 'মুছবেন? আবার ট্যাপ করুন', confirm: { other: '{n}টি বক্স মুছবেন? আবার ট্যাপ করুন' },
-      deleted1: 'বক্সটি মুছে ফেলা হয়েছে।', deleted: { other: '{n}টি বক্স মুছে ফেলা হয়েছে।' }, kept: 'ট্র্যাশে 30 দিন রাখা হবে।',
+      confirm1: 'মুছবেন? আবার ট্যাপ করুন',
+      deleted1: 'বক্সটি মুছে ফেলা হয়েছে।', kept: 'ট্র্যাশে 30 দিন রাখা হবে।',
       treeDeleted: 'গাছটি মুছে ফেলা হয়েছে।', treeInTrash: 'এই গাছটি ট্র্যাশে আছে।',
       trashBoxes: 'এই গাছ থেকে মোছা বক্স (30 দিন রাখা হয়)', none: 'কিছু নেই।', trashTrees: 'মোছা গাছ',
       delTree: 'এই গাছটি মুছুন', delTreeConfirm: 'পুরো গাছ মুছবেন? আবার ট্যাপ করুন',
@@ -306,9 +304,7 @@ button.danger { color: var(--danger) }
       cancelFail: 'تعذّر الإلغاء: {e}', delFail: 'تعذّر الحذف: {e}', restoreFail: 'تعذّرت الاستعادة: {e}',
       delTreeFail: 'تعذّر حذف الشجرة: {e}', trashFail: 'تعذّرت قراءة سلة المحذوفات: {e}',
       confirm1: 'حذف؟ اضغط مرة أخرى',
-      confirm: { two: 'حذف المربعين؟ اضغط مرة أخرى', few: 'حذف {n} مربعات؟ اضغط مرة أخرى', many: 'حذف {n} مربعًا؟ اضغط مرة أخرى', other: 'حذف {n} مربع؟ اضغط مرة أخرى' },
       deleted1: 'تم حذف المربع.',
-      deleted: { two: 'تم حذف مربعين.', few: 'تم حذف {n} مربعات.', many: 'تم حذف {n} مربعًا.', other: 'تم حذف {n} مربع.' },
       kept: 'يُحفظ 30 يومًا في سلة المحذوفات.',
       treeDeleted: 'تم حذف الشجرة.', treeInTrash: 'هذه الشجرة في سلة المحذوفات.',
       trashBoxes: 'مربعات محذوفة من هذه الشجرة (تُحفظ 30 يومًا)', none: 'لا شيء.', trashTrees: 'أشجار محذوفة',
@@ -321,8 +317,8 @@ button.danger { color: var(--danger) }
       loadFail: 'درخت لوڈ نہیں ہو سکا۔', refreshFail: 'درخت ریفریش نہیں ہو سکا: {e}', pickFail: 'خانے پر نشان نہیں لگ سکا: {e}',
       cancelFail: 'منسوخ نہیں ہو سکا: {e}', delFail: 'حذف نہیں ہو سکا: {e}', restoreFail: 'بحال نہیں ہو سکا: {e}',
       delTreeFail: 'درخت حذف نہیں ہو سکا: {e}', trashFail: 'ردی کی ٹوکری نہیں پڑھی جا سکی: {e}',
-      confirm1: 'حذف کریں؟ دوبارہ ٹیپ کریں', confirm: { other: '{n} خانے حذف کریں؟ دوبارہ ٹیپ کریں' },
-      deleted1: 'خانہ حذف ہو گیا۔', deleted: { other: '{n} خانے حذف ہو گئے۔' }, kept: 'ردی کی ٹوکری میں 30 دن رکھا جائے گا۔',
+      confirm1: 'حذف کریں؟ دوبارہ ٹیپ کریں',
+      deleted1: 'خانہ حذف ہو گیا۔', kept: 'ردی کی ٹوکری میں 30 دن رکھا جائے گا۔',
       treeDeleted: 'درخت حذف ہو گیا۔', treeInTrash: 'یہ درخت ردی کی ٹوکری میں ہے۔',
       trashBoxes: 'اس درخت سے حذف کیے گئے خانے (30 دن رکھے جاتے ہیں)', none: 'کوئی نہیں۔', trashTrees: 'حذف شدہ درخت',
       delTree: 'اس درخت کو حذف کریں', delTreeConfirm: 'پورا درخت حذف کریں؟ دوبارہ ٹیپ کریں',
@@ -526,15 +522,13 @@ button.danger { color: var(--danger) }
     resize();
   });
   function disarm() { armed = null; clearTimeout(armTimer); $('del').textContent = t('del'); }
-  function subtreeSize(id) { var n = 1; childrenOf(id).forEach(function (c) { n += subtreeSize(c.id); }); return n; }
   // "Delete" needs two taps: the first says what will go, the second does it
   $('del').addEventListener('click', function () {
     var id = picked;
     if (!tree || !id || id === ROOT) return;
     if (armed !== id) {
-      var n = subtreeSize(id);
       armed = id;
-      $('del').textContent = n > 1 ? t('confirm', { n: n }) : t('confirm1');
+      $('del').textContent = t('confirm1');
       clearTimeout(armTimer);
       armTimer = setTimeout(disarm, ARM_MS);
       return;
@@ -544,10 +538,10 @@ button.danger { color: var(--danger) }
   });
   function deleteBox(id) {
     var tapped = picked;
-    callTool('delete_box', { tree: name, box: id }).then(function (r) {
+    callTool('delete_box', { tree: name, box: id }).then(function () {
       if (tapped === id) { picked = null; tellModel(null); }
       showError('');
-      toast((r.removed > 1 ? t('deleted', { n: r.removed }) : t('deleted1')) + ' ' + t('kept'), function () { restoreBox(id); });
+      toast(t('deleted1') + ' ' + t('kept'), function () { restoreBox(id); });
       refresh(true);
     }, function (e) { showError(t('delFail', { e: e.message })); });
   }
